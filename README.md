@@ -1,61 +1,55 @@
 # raidbot
 
-A small self-hosted Discord bot for raid sign-ups (built for a WoW guild, works for any game).
+A Discord raid sign-up bot with a website for officers, built to run free on Vercel (made for a WoW guild, works for any game).
 
-- **One button to plan a raid.** Officers click **Create raid** in an admin channel and fill in a form: name, time, size, how many hours to keep the channels, note.
+- **One button to plan a raid.** Officers click **Create raid** in an admin channel and fill in a form. The day, start time and how long to keep the channels are dropdowns, and every field says which time zone it's in and what time it is there right now.
 - **A channel per raid.** The bot creates a text channel for the raid with the sign-up post pinned in it. People sign up with buttons (Tank / Healer / DPS → class, Tentative, Absent) and talk about the raid in the same channel. Sign-ups past the raid size go to the bench in order.
-- **Voice at raid time.** 15 minutes before the start the bot creates a voice channel for the raid and pings everyone signed up (and tentative) with a link.
-- **Cleans up after itself.** The form has a dropdown for how long the channels stay up: 2, 3, 4, 5, 6 or 12 hours after the start (4 is pre-picked). Then the bot deletes the voice channel and the raid's text channel, and the raid drops off the panel.
-- Officers get an **⚙️ Officers** button on each sign-up: edit the raid, open voice early, or end it now.
+- **Voice at raid time.** 15 minutes before the start the bot creates a voice channel and pings everyone signed up (and tentative).
+- **Cleans up after itself.** When the time picked in the form is up (2, 3, 4, 5, 6 or 12 hours after the start by default), it deletes the voice channel and the raid's text channel.
+- **Website for officers** (Log in with Discord): upcoming raids with rosters, past raids, raid size, end a raid early, where the panel goes, and the settings (time zone, start-time choices, hours choices, officer role…).
 
-Times are typed in the server's time zone (`fri 8pm`, `tomorrow 20:00`, `12/20 8:30pm`, `2026-12-20 20:00`) and shown to everyone in their own time zone. Everything is stored in SQLite, so the buttons keep working across restarts.
+After creating a raid, the officer sees its time twice: in their own time zone *and* the server's, so a time-zone mix-up shows right away.
+
+The bot is an HTTP-interactions bot: no always-on process, so it shows as offline in the member list. Timed steps go through Upstash QStash, and a daily Vercel cron catches up on anything missed.
 
 ## Set up
 
-1. **Make the bot.** At <https://discord.com/developers/applications> → *New Application* → *Bot* → *Reset Token* and copy the token. No privileged intents are needed.
-2. **Run it** (pick one):
-   - Docker Compose: put the token in `config/token`, `mkdir -p data && sudo chown 1000:1000 data`, then `docker compose up -d --build`.
-   - On another machine over SSH: `RAIDBOT_SSH=root@server deploy/remote.sh deploy`, then `deploy/remote.sh token` (prompts for the token, hidden). On Unraid set `RAIDBOT_DIR=/mnt/user/appdata/raidbot RAIDBOT_USER=99:100`.
-   - Plain Python 3.12+: `pip install -r requirements.txt`, then `DISCORD_TOKEN=... RAIDBOT_CONFIG=./config RAIDBOT_DATA=./data python bot.py`.
-3. **Invite it.** The bot logs an invite link on startup (`deploy/remote.sh invite`). It's also `https://discord.com/oauth2/authorize?client_id=<APPLICATION_ID>&scope=bot+applications.commands&permissions=85008` (View Channels, Manage Channels, Send Messages, Embed Links, Read Message History). Someone with *Manage Server* has to approve it.
-4. **Place the panel.** In an officers-only channel, run `/raidpanel`. That posts the **Create raid** button and a live list of upcoming raids.
+You need free accounts on Discord's Developer Portal, Vercel, Neon (Postgres) and Upstash (QStash). Neon and Upstash can be added from inside Vercel (Storage / Marketplace), which fills in their keys for you.
 
-Who can create and manage raids: members with *Manage Events*, *Manage Server* or *Administrator*, members with the role named in `officer_role`, and whoever created that raid.
+1. **Discord app** at <https://discord.com/developers/applications> → *New Application*. From it you need the **Application ID** and **Public Key** (General Information), the **Bot Token** (Bot → Reset Token) and the **Client Secret** (OAuth2). No privileged intents.
+2. **Vercel project** from this repo. Add Neon and Upstash QStash to it.
+3. **Environment variables** in Vercel (Project → Settings → Environment Variables):
 
-## Settings
+   | Name | What |
+   |---|---|
+   | `DISCORD_APP_ID` | Application ID |
+   | `DISCORD_PUBLIC_KEY` | Public Key |
+   | `DISCORD_BOT_TOKEN` | Bot token (secret) |
+   | `DISCORD_CLIENT_SECRET` | OAuth2 client secret (secret) |
+   | `SESSION_SECRET` | Random string that signs the login cookie: `openssl rand -hex 32` |
+   | `CRON_SECRET` | Random string for the daily catch-up job: `openssl rand -hex 32` |
+   | `DATABASE_URL` | From Neon |
+   | `QSTASH_TOKEN`, `QSTASH_CURRENT_SIGNING_KEY`, `QSTASH_NEXT_SIGNING_KEY` | From Upstash QStash |
+   | `PUBLIC_URL` | Optional: your custom domain, e.g. `https://raids.example.com` (default: the Vercel production address) |
 
-Optional `config/settings.json`:
+   Redeploy after adding them. The start page lists anything still missing.
+4. **Back in the Developer Portal**: General Information → *Interactions Endpoint URL* = `https://<your-site>/api/interactions`; OAuth2 → *Redirects* → add `https://<your-site>/api/auth/callback`.
+5. **Invite the bot** with the link on the website (it asks for View Channels, Manage Channels, Send Messages, Embed Links, Read Message History and Pin Messages). Someone with *Manage Server* approves it.
+6. **Log in on the website**, pick the server, set the time zone, and post the panel in an officers-only channel.
 
-```json
-{
-  "tz": "America/Chicago",
-  "category": "Raids",
-  "lead_min": 15,
-  "keep_hours": 4,
-  "keep_choices": [2, 3, 4, 5, 6, 12],
-  "officer_role": "Officer"
-}
-```
-
-| Key | Default | What it does |
-|---|---|---|
-| `tz` | `UTC` | Time zone the form reads times in (`deploy/remote.sh tz America/Chicago`) |
-| `category` | `Raids` | Category the raid channels go in (created if missing; set its permissions to control who sees raids) |
-| `lead_min` | 15 | Minutes before the start that voice opens and sign-ups get pinged |
-| `keep_hours` | 4 | Which choice the form's "delete the raid's channels" dropdown starts on |
-| `keep_choices` | 2, 3, 4, 5, 6, 12 | The dropdown's choices, in hours after the start (0.5-24, up to 25 of them) |
-| `officer_role` | none | A role that may create and manage raids |
-
-Restart the bot after changing settings.
+Who can create and manage raids (in Discord and on the website): members with *Manage Events*, *Manage Server* or *Administrator*, members with the officer role picked in settings, and whoever created that raid.
 
 ## Develop
 
 ```sh
-python -m venv .venv && .venv/bin/pip install -r requirements.txt
-.venv/bin/python -m unittest discover -s tests
+npm install
+npm test          # vitest: core logic, the full button flows against a fake Discord, signatures, login cookie
+npm run build
 ```
 
-`core.py` holds the logic (time parsing, roster, when to open voice and delete the channels) with no Discord in it; `store.py` is the SQLite layer; `bot.py` is the Discord side. The Docker image only builds if the tests pass.
+`lib/core.ts` is the logic (settings, form choices, roster, timing) with no Discord in it; `lib/raids.ts` is what the bot does; `lib/interactions.ts` handles buttons and forms; `lib/store.ts` is Postgres (and an in-memory copy for tests); `app/` is the website and API routes.
+
+The first version (a self-hosted Python gateway bot for Docker) is tagged `v1-selfhosted`.
 
 ## License
 
