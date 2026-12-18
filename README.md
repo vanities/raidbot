@@ -49,7 +49,6 @@ npm run build
 
 `lib/core.ts` is the logic (settings, form choices, roster, timing) with no Discord in it; `lib/raids.ts` is what the bot does; `lib/interactions.ts` handles buttons and forms; `lib/store.ts` is Postgres (and an in-memory copy for tests); `app/` is the website and API routes.
 
-The first version (a self-hosted Python gateway bot for Docker) is tagged `v1-selfhosted`.
 
 ## License
 
