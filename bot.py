@@ -71,20 +71,24 @@ class RaidForm(discord.ui.Modal):
         super().__init__(title="Edit raid" if raid else "Create raid", timeout=900)
         self.bot, self.raid = bot, raid
         tz = bot.tz
-        self.name = discord.ui.TextInput(label="Raid", placeholder="Hyjal Summit", max_length=80,
-                                         default=raid.title if raid else None)
+        self.name = discord.ui.TextInput(placeholder="Hyjal Summit", max_length=80, default=raid.title if raid else None)
         self.when = discord.ui.TextInput(
-            label=f"When ({bot.cfg.tz} time)", placeholder="fri 8pm · tomorrow 20:00 · 12/20 8:30pm", max_length=40,
+            placeholder="fri 8pm · tomorrow 20:00 · 12/20 8:30pm", max_length=40,
             default=dt.datetime.fromtimestamp(raid.start_ts, tz).strftime("%m/%d %I:%M%p").lower() if raid else None)
-        self.size = discord.ui.TextInput(label="Size (blank = no cap, extras go to bench)", required=False,
-                                         max_length=2, default=str(raid.size) if raid and raid.size else None)
-        self.keep = discord.ui.TextInput(label="Delete channels after (hours from the start)", required=False,
-                                         max_length=6, placeholder=core.fmt_hours(bot.cfg.keep_hours),
-                                         default=core.fmt_hours(raid.keep_hours if raid else bot.cfg.keep_hours))
-        self.note = discord.ui.TextInput(label="Note (optional)", style=discord.TextStyle.paragraph, required=False,
-                                         max_length=400, default=raid.note if raid else None)
-        for item in (self.name, self.when, self.size, self.keep, self.note):
-            self.add_item(item)
+        self.size = discord.ui.TextInput(required=False, max_length=2, placeholder="25",
+                                         default=str(raid.size) if raid and raid.size else None)
+        self.keep = discord.ui.Select(options=[
+            discord.SelectOption(label=label, value=core.fmt_hours(h), default=pre)
+            for h, label, pre in core.keep_options(bot.cfg, raid.keep_hours if raid else None)])
+        self.note = discord.ui.TextInput(style=discord.TextStyle.paragraph, required=False, max_length=400,
+                                         default=raid.note if raid else None)
+        for text, desc, comp in [
+                ("Raid", None, self.name),
+                ("When", f"{bot.cfg.tz} time - e.g. fri 8pm, tomorrow 20:00, 12/20 8:30pm", self.when),
+                ("Size (optional)", "Blank = no cap. Sign-ups past the size go to the bench.", self.size),
+                ("Delete the raid's channels", "The voice channel and this raid's chat channel", self.keep),
+                ("Note (optional)", "Shown on the sign-up", self.note)]:
+            self.add_item(discord.ui.Label(text=text, description=desc, component=comp))
 
     async def on_submit(self, inter):
         try:
@@ -92,9 +96,9 @@ class RaidForm(discord.ui.Modal):
             size = int(self.size.value) if self.size.value.strip() else None
             if size is not None and not 1 <= size <= 80:
                 raise ValueError("Size has to be 1-80 (or blank).")
-            keep = core.parse_hours(self.keep.value, self.bot.cfg.keep_hours)
+            keep = float(self.keep.values[0]) if self.keep.values else self.bot.cfg.keep_hours
         except ValueError as e:
-            known = ("Size", "`", "<t:", "Channels")
+            known = ("Size", "`", "<t:")
             msg = str(e) if any(k in str(e) for k in known) else "Size has to be a number."
             return await inter.response.send_message(f"{msg}\nNothing was saved - click the button again.",
                                                      ephemeral=True)

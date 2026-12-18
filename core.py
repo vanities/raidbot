@@ -20,7 +20,8 @@ class Config:
     tz: str = "UTC"               # times typed in the Create raid form are read in this zone (Discord shows everyone their own)
     category: str = "Raids"       # raid chat + voice channels go in this category (made if missing)
     lead_min: int = 15            # voice opens and sign-ups get pinged this long before the start
-    keep_hours: float = 4.0       # default for the form's "delete channels after" box (hours after the start)
+    keep_hours: float = 4.0       # pre-picked choice in the form's "delete channels after" dropdown
+    keep_choices: list = field(default_factory=lambda: [2, 3, 4, 5, 6, 12])   # the dropdown's choices (hours)
     officer_role: str = ""        # besides Manage Events / Admin, members with this role can create and manage raids
 
     @classmethod
@@ -33,7 +34,10 @@ class Config:
             for fl in fields(cls):
                 if fl.name in data:
                     setattr(cfg, fl.name, type(getattr(cfg, fl.name))(data[fl.name]))
-        ZoneInfo(cfg.tz)  # fail at startup, not at the first /raid create
+        ZoneInfo(cfg.tz)  # fail at startup, not at the first raid
+        cfg.keep_choices = sorted({float(h) for h in cfg.keep_choices if 0.5 <= float(h) <= 24})[:25] or [4.0]
+        if cfg.keep_hours not in cfg.keep_choices:
+            cfg.keep_hours = cfg.keep_choices[0]
         return cfg
 
 
@@ -233,18 +237,11 @@ def should_open(raid, now, cfg):
     return raid.state == "open" and now >= raid.start_ts - cfg.lead_min * 60 and not should_end(raid, now)
 
 
-def parse_hours(text, default):
-    """The form's 'delete channels after (hours)' box: blank = default, '4', '3.5', '2h', '90m'."""
-    s = text.strip().lower().replace(" ", "")
-    if not s:
-        return default
-    m = re.fullmatch(r"(\d+(?:\.\d+)?)(h|hr|hrs|hours?|m|min|mins|minutes?)?", s)
-    if not m:
-        raise ValueError(f"I couldn't read `{text}` as hours - try `4`, `3.5` or `90m`.")
-    h = float(m[1]) / (60 if m[2] and m[2].startswith("m") else 1)
-    if not 0.5 <= h <= 24:
-        raise ValueError("Channels can stay up between 30 minutes and 24 hours after the start.")
-    return h
+def keep_options(cfg, current=None):
+    """-> [(hours, label, preselected)] for the form's dropdown. A raid edited after the choices changed keeps its value."""
+    hours = sorted(set(cfg.keep_choices) | ({current} if current else set()))
+    pick = current if current else cfg.keep_hours
+    return [(h, f"{fmt_hours(h)} hours after the start", h == pick) for h in hours]
 
 
 def fmt_hours(h):

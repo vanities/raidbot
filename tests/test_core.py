@@ -134,15 +134,15 @@ class Timing(unittest.TestCase):
         self.assertTrue(core.should_end(raid(keep_hours=1), self.S + 3600), "voice never opened: still cleaned up")
         self.assertFalse(core.should_end(raid(state="done", keep_hours=1), self.S + 9999))
 
-    def test_parse_hours(self):
-        for text, want in {"": 4.0, "4": 4.0, "3.5": 3.5, "2h": 2.0, "2 hours": 2.0, "90m": 1.5, "30 min": 0.5}.items():
-            with self.subTest(text=text):
-                self.assertEqual(core.parse_hours(text, 4.0), want)
-        for bad in ["soon", "10m", "25", "-1", "4h30"]:
-            with self.subTest(bad=bad), self.assertRaises(ValueError):
-                core.parse_hours(bad, 4.0)
-        self.assertEqual(core.fmt_hours(4.0), "4")
-        self.assertEqual(core.fmt_hours(3.5), "3.5")
+    def test_keep_options(self):
+        cfg = Config()
+        opts = core.keep_options(cfg)
+        self.assertEqual([h for h, _, _ in opts], [2, 3, 4, 5, 6, 12])
+        self.assertEqual([h for h, _, pre in opts if pre], [4], "4 hours is pre-picked")
+        self.assertEqual(opts[0][1], "2 hours after the start")
+        opts = core.keep_options(cfg, 8.0)          # a raid made before the choices changed
+        self.assertIn(8.0, [h for h, _, _ in opts])
+        self.assertEqual([h for h, _, pre in opts if pre], [8.0])
 
 
 class ConfigLoad(unittest.TestCase):
@@ -154,6 +154,12 @@ class ConfigLoad(unittest.TestCase):
                 f.write('{"tz": "America/Chicago", "lead_min": "20", "junk": 1}')
             c = Config.load(p)
             self.assertEqual((c.tz, c.lead_min), ("America/Chicago", 20))
+            self.assertEqual((c.keep_choices, c.keep_hours), ([2, 3, 4, 5, 6, 12], 4))
+            with open(p, "w") as f:
+                f.write('{"keep_choices": [3, "6", 99, 1.5], "keep_hours": 5}')
+            c = Config.load(p)
+            self.assertEqual(c.keep_choices, [1.5, 3, 6], "out-of-range dropped, strings ok, sorted")
+            self.assertEqual(c.keep_hours, 1.5, "default not in the list -> first choice")
             with open(p, "w") as f:
                 f.write('{"tz": "Mars/Olympus"}')
             with self.assertRaises(Exception):

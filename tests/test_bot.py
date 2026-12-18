@@ -70,7 +70,10 @@ class Buttons(unittest.IsolatedAsyncioTestCase):
 
         i = inter("rb:new", manage_events=True)
         await self.bot.on_interaction(i)
-        self.assertIsInstance(i.response.send_modal.call_args.args[0], botmod.RaidForm)
+        form = i.response.send_modal.call_args.args[0]
+        self.assertIsInstance(form, botmod.RaidForm)
+        self.assertEqual([o.label for o in form.keep.options if o.default], ["4 hours after the start"])
+        self.assertEqual(len(form.children), 5, "Discord forms hold at most 5 rows")
 
         i = inter(f"rb:{self.rid}:end")
         await self.bot.on_interaction(i)
