@@ -47,8 +47,9 @@ export function raidModal(s: Settings, nowMs: number, r?: Raid, tz = s.tz, own =
     custom_id: r ? `rbm:${r.id}` : "rbm:new",
     title: r ? "Edit raid" : "Create raid",
     components: [
-      label("Raid", { type: 4, custom_id: "title", style: 1, max_length: 80, placeholder: "Hyjal Summit",
-                      ...(r ? { value: r.title } : {}) }),
+      label("Raid name", { type: 4, custom_id: "title", style: 1, max_length: 80, placeholder: "Hyjal Summit",
+                           ...(r ? { value: r.title } : {}) },
+            "Names the channels: #hyjal-summit-dec-19 and 🔊 Hyjal Summit"),
       label("Day", { type: 3, custom_id: "day", options: C.dayOptions(s, nowMs, cur?.day, tz) },
             `${whose}: ${C.zoneHint(tz, nowMs)}`),
       label("Start time", { type: 3, custom_id: "time", options: C.timeOptions(s, cur?.time, tz, nowMs) },
