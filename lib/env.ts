@@ -27,7 +27,7 @@ export function deps(): Deps {
   return {
     store,
     discord: new Discord(env("botToken"), env("appId")),
-    scheduler: new QStash(env("qstashToken"), `${baseUrl()}/api/jobs`),
+    scheduler: new QStash(env("qstashToken"), `${baseUrl()}/api/jobs`, process.env.QSTASH_URL || undefined),
     nowS: () => Math.floor(Date.now() / 1000),
   };
 }

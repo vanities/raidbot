@@ -14,7 +14,10 @@ export const MAX_DELAY_S = 6 * 24 * 3600;
 
 export class QStash implements Scheduler {
   private client: Client;
-  constructor(token: string, private url: string) { this.client = new Client({ token }); }
+  // baseUrl: QStash's regional address (QSTASH_URL from the Vercel integration); default when unset
+  constructor(token: string, private url: string, baseUrl?: string) {
+    this.client = new Client({ token, ...(baseUrl ? { baseUrl } : {}) });
+  }
   async book(job: Job) {
     const nowS = Math.floor(Date.now() / 1000);
     await this.client.publishJSON({ url: this.url, body: job, notBefore: Math.min(job.at, nowS + MAX_DELAY_S),
