@@ -73,6 +73,9 @@ export class Discord {
   /** Edit the reply to an interaction (after a deferred response). */
   followup = (token: string, body: object) =>
     this.call("PATCH", `/webhooks/${this.appId}/${token}/messages/@original`, body, false);
+  /** A new message only the clicker sees, after the interaction was answered some other way. */
+  whisper = (token: string, content: string) =>
+    this.call("POST", `/webhooks/${this.appId}/${token}`, { content, flags: 64 }, false);
 }
 
 /** Ignore "already gone" (deleted by hand) and "not allowed" when cleaning up. */

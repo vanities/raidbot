@@ -16,6 +16,7 @@ export async function saveSettings(guildId: string, f: FormData) {
     instances: String(f.get("instances") ?? "").split("\n"),
     defaultTime: f.get("defaultTime"), daysAhead: f.get("daysAhead"), defaultSize: f.get("defaultSize"),
     officerRoles: all(f, "roles"), allowManageEvents: f.get("allowManageEvents") === "on",
+    confirm: f.get("confirm") === "on",
     categoryId: f.get("categoryId"), category: f.get("category"),
   }));
   await refreshPanel(d, guildId).catch(() => undefined);

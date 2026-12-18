@@ -52,6 +52,8 @@ class FakeDiscord {
   emojis: { id: string; name: string }[] = [];
   async appEmojis() { return this.emojis; }
   async followup(_t: string, body: { content: string }) { this.followups.push(body.content); }
+  whispers: string[] = [];
+  async whisper(_t: string, content: string) { this.whispers.push(content); }
   sent(channel: string) { return [...this.messages.values()].filter((m) => m.channel === channel).map((m) => m.body); }
 }
 
@@ -85,7 +87,7 @@ beforeEach(async () => {
   discord = new FakeDiscord();
   sched = new FakeScheduler();
   d = { store, discord: discord as unknown as Discord, scheduler: sched, nowS: () => now };
-  await store.saveSettings(G, C.normalize({ tz: TZ, defaultSize: 2 }));
+  await store.saveSettings(G, C.normalize({ tz: TZ, defaultSize: 2, confirm: true }));
 });
 
 async function createHyjal() {
@@ -181,6 +183,23 @@ describe("creating a raid", () => {
     await run(submit("rbm:new", { title: "x", day: "2026-12-19", time: "20:00" }));
     expect(discord.followups.at(-1)).toMatch(/missing permissions/);
     expect(await store.active(G)).toEqual([]);                 // nothing half-made left behind
+  });
+
+  it("with confirmations off (the default) the form just closes; only problems are shown", async () => {
+    expect(C.DEFAULTS.confirm).toBe(false);
+    await store.saveSettings(G, C.normalize({ tz: TZ }));
+    const body = await run(submit("rbm:new", { inst: "Blackmaw Hold", title: "", day: "2026-12-19", time: "20:00" }));
+    expect(body.type).toBe(6);                                   // just closes the form
+    expect(discord.followups).toEqual([]);
+    expect(discord.whispers).toEqual([]);
+    expect((await store.active(G))[0].title).toBe("Blackmaw Hold");
+    // the form's own mistakes still answer right away
+    expect((await run(submit("rbm:new", { title: "x", day: "2026-12-18", time: "14:00" }))).data.content).toMatch(/already passed/);
+    // and a failure while creating comes as a message only the officer sees
+    discord.failCreate = true;
+    await run(submit("rbm:new", { title: "y", day: "2026-12-19", time: "20:00" }));
+    expect(discord.whispers.at(-1)).toMatch(/missing permissions/);
+    expect(discord.followups).toEqual([]);                     // the panel message isn't touched
   });
 });
 

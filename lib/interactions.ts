@@ -81,6 +81,17 @@ export async function handle(i: Interaction, d: R.Deps): Promise<Result> {
       await d.discord.followup(i.token, { content, components: [] }).catch(() => undefined);
     },
   });
+  // like `later`, but with confirmations off the form just closes: nothing is shown unless something went wrong
+  const formDone = (work: () => Promise<string>): Result => s.confirm ? later({ type: 5, data: { flags: EPH } }, work) : {
+    body: { type: 6 },
+    after: async () => {
+      try { await work(); } catch (e) {
+        if (!(e instanceof UserError)) console.error(e);
+        await d.discord.whisper(i.token, e instanceof UserError ? e.message : "Something went wrong - try again in a minute.")
+          .catch(() => undefined);
+      }
+    },
+  };
 
   try {
     if (i.type === T.MODAL) {
@@ -89,7 +100,7 @@ export async function handle(i: Interaction, d: R.Deps): Promise<Result> {
         if (!isOfficer(i, s)) return { body: reply("Only officers can create raids.") };
         const { tz } = await formTz(d, i.member.user.id, s);
         const input = readForm(i, s.keepHours, tz, nowMs);
-        return later({ type: 5, data: { flags: EPH } }, async () => {
+        return formDone(async () => {
           const r = await R.createRaid(d, guildId, i.member!.user.id, input);
           return `✅ Created <#${r.chatId}>.\n**Starts:** ${when(r.startTs, s, tz)}\n`
             + `Voice opens ${s.leadMin} min before and pings everyone signed up. Both channels are deleted <t:${C.endTs(r)}:F>.`;
@@ -100,7 +111,7 @@ export async function handle(i: Interaction, d: R.Deps): Promise<Result> {
       if (!isOfficer(i, s, r.creatorId)) return { body: reply("Only officers (or whoever made the raid) can edit it.") };
       const { tz } = await formTz(d, i.member.user.id, s);
       const input = readForm(i, r.keepHours, tz, nowMs);
-      return later({ type: 5, data: { flags: EPH } }, async () => {
+      return formDone(async () => {
         const f = await R.editRaid(d, r, { ...input, note: r.note });   // the note is edited on the website
         return `✅ Saved.\n**Starts:** ${when(f.startTs, s, tz)}\nChannels are deleted <t:${C.endTs(f)}:F>.`;
       });

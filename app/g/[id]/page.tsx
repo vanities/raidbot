@@ -86,6 +86,10 @@ export default async function GuildPage({ params }: { params: Promise<{ id: stri
             <span className="hint">Server time. The Create raid form offers every half hour with AM/PM and starts on this one,
               shown in each officer&apos;s own time zone once they&apos;ve logged in here.</span></label>
 
+          <label className="row"><input type="checkbox" name="confirm" defaultChecked={s.confirm} />
+            Show officers a &quot;✅ Created&quot; message after they create or edit a raid
+            <span className="hint">(off: the form just closes; errors still show)</span></label>
+
           <label className="field"><span>Instances in the Create raid form</span>
             <textarea name="instances" rows={8} defaultValue={s.instances.join("\n")}
               style={{ width: "100%", background: "var(--bg)", color: "var(--text)", border: "1px solid var(--line)", borderRadius: 6, padding: 6, font: "inherit" }} />
