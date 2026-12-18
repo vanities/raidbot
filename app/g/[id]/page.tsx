@@ -142,7 +142,7 @@ export default async function GuildPage({ params }: { params: Promise<{ id: stri
             <tbody>{recent.map((r) => {
               const g = split(r.signups, r.size);
               return <tr key={r.id}><td>{r.title}</td><td>{serverTime(r.startTs, s)}</td>
-                <td><Roster r={r} label={`${g.tank.length + g.heal.length + g.dps.length} in`} /></td></tr>;
+                <td><Roster r={r} label={`${g.tank.length + g.heal.length + g.melee.length + g.ranged.length} in`} /></td></tr>;
             })}</tbody>
           </table>
         )}
@@ -153,7 +153,7 @@ export default async function GuildPage({ params }: { params: Promise<{ id: stri
 
 function RaidRow({ r, s, guildId }: { r: Raid; s: Settings; guildId: string }) {
   const g = split(r.signups, r.size);
-  const n = g.tank.length + g.heal.length + g.dps.length;
+  const n = g.tank.length + g.heal.length + g.melee.length + g.ranged.length;
   return (
     <tr>
       <td><b>{r.title}</b> <span className={`pill ${r.state}`}>{r.state === "live" ? "voice open" : "planned"}</span><br />

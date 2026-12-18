@@ -122,34 +122,40 @@ const raid = (p: Partial<C.Raid> = {}): C.Raid => ({
 
 describe("roster", () => {
   it("splits by role, bench by sign-up order", () => {
-    const g = C.split([su("1", "dps", "Mage", "in", 3), su("2", "tank", "Warrior", "in", 1), su("3", "heal", "Priest", "in", 2),
-                       su("4", "dps", "Rogue", "in", 4), su("5", null, null, "tentative", 5), su("6", null, null, "absent", 6)], 3);
+    const g = C.split([su("1", "ranged", "Fire Mage", "in", 3), su("2", "tank", "Warrior", "in", 1), su("3", "heal", "Priest", "in", 2),
+                       su("4", "melee", "Combat Rogue", "in", 4), su("5", null, null, "tentative", 5), su("6", null, null, "absent", 6)], 3);
     expect(g.tank.map((x) => x.userId)).toEqual(["2"]);
-    expect(g.dps.map((x) => x.userId)).toEqual(["1"]);
+    expect(g.ranged.map((x) => x.userId)).toEqual(["1"]);
+    expect(g.melee).toEqual([]);
+    // sign-ups from before the Melee/Ranged split land by their spec
+    const old = C.split([su("7", "dps" as C.Role, "Fury Warrior", "in", 1), su("8", "dps" as C.Role, "Mage", "in", 2)], null);
+    expect([old.melee.map((x) => x.userId), old.ranged.map((x) => x.userId)]).toEqual([["7"], ["8"]]);
     expect(g.bench.map((x) => x.userId)).toEqual(["4"]);
     expect(g.tentative.map((x) => x.userId)).toEqual(["5"]);
   });
 
   it("renders the sign-up post", () => {
     const e = C.signupEmbed(raid({ size: 1, note: "Bring fire resist",
-      signups: [su("1", "dps", "Mage", "in", 1), su("2", "dps", "Rogue", "in", 2), su("3", "heal", "Priest", "tentative", 3)] }), S);
+      signups: [su("1", "ranged", "Fire Mage", "in", 1), su("2", "melee", "Combat Rogue", "in", 2), su("3", "heal", "Priest", "tentative", 3)] }), S);
     expect(e.description).toContain("**When:** <t:1000000:F> (<t:1000000:R>) · Server: Mon Jan 12, 7:46 AM CST");
     expect(e.description).toContain("**Signed up:** 1/1");
     expect(e.description).toContain("Bring fire resist");
     expect(e.description).toContain(`deleted <t:${1_000_000 + 4 * 3600}:R>`);
     const f = Object.fromEntries(e.fields.map((x) => [x.name, x.value]));
-    expect(f["⚔️ DPS (1)"]).toBe("<@1> Mage");
+    expect(f["🏹 Ranged (1)"]).toBe("<@1> Fire Mage");
+    expect(f["🗡️ Melee (0)"]).toBe("-");
+    expect(e.description).toContain("🛡️ 0 · 💚 0 · 🗡️ 0 · 🏹 1");
     // a spec with an uploaded icon shows it first
-    const withIcon = C.signupEmbed(raid({ signups: [su("1", "dps", "Shadow Priest", "in", 1)] }), S, { rb_shadow_priest: "55" });
-    expect(withIcon.fields.find((x) => x.name === "⚔️ DPS (1)")?.value).toBe("<:rb_shadow_priest:55> <@1> Shadow Priest");
-    expect(f["Bench (1)"]).toBe("<@2> ⚔️ Rogue");
+    const withIcon = C.signupEmbed(raid({ signups: [su("1", "ranged", "Shadow Priest", "in", 1)] }), S, { rb_shadow_priest: "55" });
+    expect(withIcon.fields.find((x) => x.name === "🏹 Ranged (1)")?.value).toBe("<:rb_shadow_priest:55> <@1> Shadow Priest");
+    expect(f["Bench (1)"]).toBe("<@2> 🗡️ Combat Rogue");
     expect(f["❔ Tentative (1)"]).toBe("<@3> 💚 Priest");
     expect(f["🛡️ Tank (0)"]).toBe("-");
     expect(C.signupEmbed(raid({ state: "live", voiceId: "7" }), S).description).toContain("Voice is open:** <#7>");
   });
 
   it("fits a big roster in Discord's limits", () => {
-    const big = raid({ signups: Array.from({ length: 80 }, (_, i) => su(String(10n ** 17n + BigInt(i)), "dps", "Warlock", "in", i)) });
+    const big = raid({ signups: Array.from({ length: 80 }, (_, i) => su(String(10n ** 17n + BigInt(i)), "ranged", "Destruction Warlock", "in", i)) });
     const e = C.signupEmbed(big, S);
     expect(e.fields.every((x) => x.value.length <= 1024)).toBe(true);
     expect(e.fields.some((x) => x.name.endsWith("(cont.)"))).toBe(true);
@@ -158,7 +164,7 @@ describe("roster", () => {
   });
 
   it("pings everyone but the absent, in chunks under 2000 characters", () => {
-    expect(C.pingIds(raid({ signups: [su("1", "dps", "Mage", "in", 2), su("2", null, null, "absent", 1),
+    expect(C.pingIds(raid({ signups: [su("1", "ranged", "Fire Mage", "in", 2), su("2", null, null, "absent", 1),
                                       su("3", null, null, "tentative", 3)] }))).toEqual(["1", "3"]);
     const ids = Array.from({ length: 200 }, (_, i) => String(10n ** 17n + BigInt(i)));
     const msgs = C.chunks("Voice is open!", ids);

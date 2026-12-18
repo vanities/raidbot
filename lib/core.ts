@@ -1,9 +1,9 @@
 // Raid logic with no Discord or database in it, so it can be tested: settings, the form's choices, the roster post.
 import { DateTime } from "luxon";
 
-export type Role = "tank" | "heal" | "dps";
-export const ROLES: Record<Role, string> = { tank: "Tank", heal: "Healer", dps: "DPS" };
-export const ROLE_ICON: Record<Role, string> = { tank: "🛡️", heal: "💚", dps: "⚔️" };
+export type Role = "tank" | "heal" | "melee" | "ranged";
+export const ROLES: Record<Role, string> = { tank: "Tank", heal: "Healer", melee: "Melee", ranged: "Ranged" };
+export const ROLE_ICON: Record<Role, string> = { tank: "🛡️", heal: "💚", melee: "🗡️", ranged: "🏹" };
 /** Specs people sign up as. `key` names the bot's emoji (rb_<key>, uploaded by `npm run emojis` from `icon`). */
 export type Spec = { key: string; label: string; role: Role; icon: string };
 const spec = (role: Role, key: string, label: string, icon: string): Spec => ({ key, label, role, icon });
@@ -16,26 +16,26 @@ export const SPECS: Spec[] = [
   spec("heal", "resto_druid", "Restoration Druid", "spell_nature_healingtouch"),
   spec("heal", "holy_paladin", "Holy Paladin", "spell_holy_holybolt"),
   spec("heal", "resto_shaman", "Restoration Shaman", "spell_nature_magicimmunity"),
-  spec("dps", "arms_warrior", "Arms Warrior", "ability_warrior_savageblow"),
-  spec("dps", "fury_warrior", "Fury Warrior", "ability_warrior_innerrage"),
-  spec("dps", "assa_rogue", "Assassination Rogue", "ability_rogue_eviscerate"),
-  spec("dps", "combat_rogue", "Combat Rogue", "ability_backstab"),
-  spec("dps", "sub_rogue", "Subtlety Rogue", "ability_stealth"),
-  spec("dps", "bm_hunter", "Beast Mastery Hunter", "ability_hunter_beasttaming"),
-  spec("dps", "mm_hunter", "Marksmanship Hunter", "ability_marksmanship"),
-  spec("dps", "surv_hunter", "Survival Hunter", "ability_hunter_swiftstrike"),
-  spec("dps", "arcane_mage", "Arcane Mage", "spell_holy_magicalsentry"),
-  spec("dps", "fire_mage", "Fire Mage", "spell_fire_firebolt02"),
-  spec("dps", "frost_mage", "Frost Mage", "spell_frost_frostbolt02"),
-  spec("dps", "aff_lock", "Affliction Warlock", "spell_shadow_deathcoil"),
-  spec("dps", "demo_lock", "Demonology Warlock", "spell_shadow_metamorphosis"),
-  spec("dps", "destro_lock", "Destruction Warlock", "spell_shadow_rainoffire"),
-  spec("dps", "shadow_priest", "Shadow Priest", "spell_shadow_shadowform"),
-  spec("dps", "cat_druid", "Feral (Cat) Druid", "ability_druid_catform"),
-  spec("dps", "balance_druid", "Balance Druid", "spell_nature_starfall"),
-  spec("dps", "ret_paladin", "Retribution Paladin", "spell_holy_auraoflight"),
-  spec("dps", "ele_shaman", "Elemental Shaman", "spell_nature_lightning"),
-  spec("dps", "enh_shaman", "Enhancement Shaman", "spell_nature_lightningshield"),
+  spec("melee", "arms_warrior", "Arms Warrior", "ability_warrior_savageblow"),
+  spec("melee", "fury_warrior", "Fury Warrior", "ability_warrior_innerrage"),
+  spec("melee", "assa_rogue", "Assassination Rogue", "ability_rogue_eviscerate"),
+  spec("melee", "combat_rogue", "Combat Rogue", "ability_backstab"),
+  spec("melee", "sub_rogue", "Subtlety Rogue", "ability_stealth"),
+  spec("ranged", "bm_hunter", "Beast Mastery Hunter", "ability_hunter_beasttaming"),
+  spec("ranged", "mm_hunter", "Marksmanship Hunter", "ability_marksmanship"),
+  spec("ranged", "surv_hunter", "Survival Hunter", "ability_hunter_swiftstrike"),
+  spec("ranged", "arcane_mage", "Arcane Mage", "spell_holy_magicalsentry"),
+  spec("ranged", "fire_mage", "Fire Mage", "spell_fire_firebolt02"),
+  spec("ranged", "frost_mage", "Frost Mage", "spell_frost_frostbolt02"),
+  spec("ranged", "aff_lock", "Affliction Warlock", "spell_shadow_deathcoil"),
+  spec("ranged", "demo_lock", "Demonology Warlock", "spell_shadow_metamorphosis"),
+  spec("ranged", "destro_lock", "Destruction Warlock", "spell_shadow_rainoffire"),
+  spec("ranged", "shadow_priest", "Shadow Priest", "spell_shadow_shadowform"),
+  spec("melee", "cat_druid", "Feral (Cat) Druid", "ability_druid_catform"),
+  spec("ranged", "balance_druid", "Balance Druid", "spell_nature_starfall"),
+  spec("melee", "ret_paladin", "Retribution Paladin", "spell_holy_auraoflight"),
+  spec("ranged", "ele_shaman", "Elemental Shaman", "spell_nature_lightning"),
+  spec("melee", "enh_shaman", "Enhancement Shaman", "spell_nature_lightningshield"),
 ];
 export const specsFor = (role: Role) => SPECS.filter((s) => s.role === role);
 export const specByLabel = (label: string | null) => SPECS.find((s) => s.label === label);
@@ -260,13 +260,16 @@ export type Raid = {
 
 export const endTs = (r: Pick<Raid, "startTs" | "keepHours">) => Math.round(r.startTs + r.keepHours * 3600);
 
-export function split(signups: Signup[], size: number | null) {
+export function split(all: Signup[], size: number | null) {
+  const signups = all.map((s) => (s.role as string) === "dps"     // from before Melee/Ranged: place by spec
+    ? { ...s, role: specByLabel(s.cls)?.role ?? "ranged" } : s);
   const ins = signups.filter((s) => s.status === "in").sort((a, b) => a.ts - b.ts);
   const main = size ? ins.slice(0, size) : ins;
   const byTs = (st: Status) => signups.filter((s) => s.status === st).sort((a, b) => a.ts - b.ts);
   return {
     tank: main.filter((s) => s.role === "tank"), heal: main.filter((s) => s.role === "heal"),
-    dps: main.filter((s) => s.role === "dps"), bench: size ? ins.slice(size) : [],
+    melee: main.filter((s) => s.role === "melee"), ranged: main.filter((s) => s.role === "ranged"),
+    bench: size ? ins.slice(size) : [],
     tentative: byTs("tentative"), absent: byTs("absent"),
   };
 }
@@ -288,7 +291,7 @@ export function fieldsFor(name: string, lines: string[]) {
 
 export function signupEmbed(r: Raid, s: Settings, icons: Icons = {}) {
   const g = split(r.signups, r.size);
-  const n = g.tank.length + g.heal.length + g.dps.length;
+  const n = g.tank.length + g.heal.length + g.melee.length + g.ranged.length;
   const desc = [
     `**When:** ${showTime(r.startTs, s)}`,
     r.size ? `**Signed up:** ${n}/${r.size}` : `**Signed up:** ${n}`,

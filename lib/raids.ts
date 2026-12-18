@@ -18,9 +18,10 @@ const row = (...components: object[]) => ({ type: 1, components });
 export const panelComponents = () => [row(btn("rb:new", "Create raid", 3, "📅"))];
 
 export const signupComponents = (id: number) => [
-  row(btn(`rb:${id}:tank`, "Tank", 1, "🛡️"), btn(`rb:${id}:heal`, "Healer", 3, "💚"), btn(`rb:${id}:dps`, "DPS", 4, "⚔️"),
-      btn(`rb:${id}:tent`, "Tentative", 2, "❔"), btn(`rb:${id}:absent`, "Absent", 2, "✖️")),
-  row(btn(`rb:${id}:manage`, "Officers", 2, "⚙️")),
+  row(btn(`rb:${id}:tank`, "Tank", 1, "🛡️"), btn(`rb:${id}:heal`, "Healer", 3, "💚"),
+      btn(`rb:${id}:melee`, "Melee", 4, "🗡️"), btn(`rb:${id}:ranged`, "Ranged", 4, "🏹")),
+  row(btn(`rb:${id}:tent`, "Tentative", 2, "❔"), btn(`rb:${id}:absent`, "Absent", 2, "✖️"),
+      btn(`rb:${id}:manage`, "Officers", 2, "⚙️")),
 ];
 
 export const specSelect = (id: number, role: C.Role, current: string | null, icons: C.Icons) => [row({

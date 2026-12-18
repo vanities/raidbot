@@ -181,14 +181,17 @@ describe("signing up", () => {
     expect(opts).toContain('"label":"Holy Priest","value":"Holy Priest","default":false,"emoji":{"id":"901","name":"rb_holy_priest"}');
     expect(opts).toContain('"label":"Restoration Shaman","value":"Restoration Shaman","default":false}');   // no icon uploaded: still offered
     expect(opts).not.toContain("Fire Mage");                                     // healer specs only
+    const melee = JSON.stringify((await run(press(`rb:${r.id}:melee`))).data.components);
+    expect(melee).toContain("Combat Rogue");
+    expect(melee).not.toContain("Fire Mage");
     const done = await run(press(`rb:${r.id}:cls:heal`, member("1"), ["Holy Priest"]));
     expect(done.data.content).toContain("as <:rb_holy_priest:901> **Holy Priest** (Healer)");
-    await run(press(`rb:${r.id}:cls:dps`, member("2"), ["Fire Mage"]));
-    await run(press(`rb:${r.id}:cls:dps`, member("3"), ["Combat Rogue"]));
+    await run(press(`rb:${r.id}:cls:ranged`, member("2"), ["Fire Mage"]));
+    await run(press(`rb:${r.id}:cls:melee`, member("3"), ["Combat Rogue"]));
     const post = discord.messages.get(r.messageId!)!.body as { embeds: { description: string; fields: { name: string; value: string }[] }[] };
     expect(post.embeds[0].description).toContain("**Signed up:** 2/2");
     expect(post.embeds[0].fields.find((f) => f.name === "💚 Healer (1)")?.value).toBe("<:rb_holy_priest:901> <@1> Holy Priest");
-    expect(post.embeds[0].fields.find((f) => f.name === "Bench (1)")?.value).toBe("<@3> ⚔️ Combat Rogue");
+    expect(post.embeds[0].fields.find((f) => f.name === "Bench (1)")?.value).toBe("<@3> 🗡️ Combat Rogue");
     // a spec that doesn't fit the role is refused
     expect((await run(press(`rb:${r.id}:cls:tank`, member("4"), ["Fire Mage"]))).data.content).toMatch(/Pick a spec/);
     await run(press(`rb:${r.id}:tent`, member("1")));
@@ -203,7 +206,7 @@ describe("signing up", () => {
 describe("the timer", () => {
   it("opens voice and pings, then deletes both channels when the time's up", async () => {
     const r = await createHyjal();
-    await run(press(`rb:${r.id}:cls:dps`, member("1"), ["Fire Mage"]));
+    await run(press(`rb:${r.id}:cls:ranged`, member("1"), ["Fire Mage"]));
     await run(press(`rb:${r.id}:absent`, member("2")));
     const [openJob, endJob] = sched.jobs;
     now = openJob.at;
@@ -220,7 +223,7 @@ describe("the timer", () => {
     expect(discord.calls).toContain(`delete ${live.voiceId}`);
     expect(discord.calls).toContain(`delete ${r.chatId}`);
     expect((await store.get(r.id))!.state).toBe("done");
-    expect((await run(press(`rb:${r.id}:dps`))).data.content).toMatch(/over/);
+    expect((await run(press(`rb:${r.id}:ranged`))).data.content).toMatch(/over/);
   });
 
   it("ignores jobs from before an edit, and re-books far-off ones", async () => {
@@ -263,7 +266,7 @@ describe("officer buttons", () => {
 
   it("buttons from another server's raid don't work here", async () => {
     const r = await createHyjal();
-    const other = { ...press(`rb:${r.id}:dps`), guild_id: "123" };
+    const other = { ...press(`rb:${r.id}:ranged`), guild_id: "123" };
     expect((await run(other)).data.content).toMatch(/over/);
   });
 });
