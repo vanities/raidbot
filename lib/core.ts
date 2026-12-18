@@ -55,8 +55,9 @@ export const isRole = (r: unknown): r is Role => typeof r === "string" && r in R
 export type Settings = {
   tz: string;              // the form's day/time choices are in this zone; Discord shows everyone their own
   leadMin: number;         // voice opens and sign-ups get pinged this long before the start
-  keepChoices: number[];   // "delete the raid's channels N hours after the start" dropdown
-  keepHours: number;       // which of those is pre-picked
+  keepChoices: number[];   // (old) choices for how long to keep a raid's channels
+  keepHours: number;       // a new raid's channels are deleted this many hours after its start
+  instances: string[];     // the form's Instance dropdown (max 25)
   defaultTime: string;     // the form's pre-picked start time, "HH:MM" 24h, server time
   daysAhead: number;       // how many days the form's Day dropdown offers (max 25)
   defaultSize: number | null;  // raid size; sign-ups past it go to the bench (null = no cap)
@@ -69,8 +70,14 @@ export type Settings = {
 export const DEFAULTS: Settings = {
   tz: "America/Chicago",      // WoW Forever server time
   leadMin: 15,
-  keepChoices: [2, 3, 4, 5, 6, 12],
-  keepHours: 4,
+  keepChoices: [1, 2, 3, 4, 5, 6, 8, 10, 12, 24],
+  keepHours: 8,
+  instances: [                // WoW Forever: raids, the two extras, then level 50+ dungeons (new ones first)
+    "Hyjal Summit", "Barrow Deeps", "Onyxia's Lair", "Weekly dungeon run", "World tour",
+    "Shaper's Terrace", "Blackmaw Hold", "Alcaz Prison",
+    "Upper Blackrock Spire", "Lower Blackrock Spire", "Blackrock Depths", "Stratholme (Live)", "Stratholme (Undead)",
+    "Scholomance", "Dire Maul East", "Dire Maul West", "Dire Maul North", "Sunken Temple",
+  ],
   defaultTime: "20:00",
   daysAhead: 14,
   defaultSize: null,
@@ -88,7 +95,7 @@ const num = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" &
 /** Anything (stored JSON, a website form) -> valid settings. Bad values fall back to the defaults. */
 export function normalize(raw: Partial<Record<keyof Settings | "officerRole", unknown>> | null | undefined): Settings {
   const r = raw ?? {};
-  const s: Settings = { ...DEFAULTS, keepChoices: [...DEFAULTS.keepChoices],
+  const s: Settings = { ...DEFAULTS, keepChoices: [...DEFAULTS.keepChoices], instances: [...DEFAULTS.instances],
                         officerRoles: [] };
   if (validTz(r.tz)) s.tz = r.tz;
   const lead = num(r.leadMin);
@@ -98,7 +105,13 @@ export function normalize(raw: Partial<Record<keyof Settings | "officerRole", un
     if (k.length) s.keepChoices = k;
   }
   const keep = num(r.keepHours);
-  s.keepHours = s.keepChoices.includes(keep) ? keep : s.keepChoices.includes(4) ? 4 : s.keepChoices[0];
+  s.keepHours = keep >= 0.5 && keep <= 24 ? keep : DEFAULTS.keepHours;
+  if (Array.isArray(r.instances)) {
+    const seen = new Set<string>();
+    const list = r.instances.map((x) => String(x).trim().slice(0, 80))
+      .filter((x) => x && !seen.has(x.toLowerCase()) && seen.add(x.toLowerCase())).slice(0, 25);
+    if (list.length) s.instances = list;
+  }
   const dflt = clock(r.defaultTime);
   if (dflt && /:(00|30)$/.test(dflt)) s.defaultTime = dflt;
   const days = num(r.daysAhead);
@@ -212,11 +225,9 @@ export const ampmOptions = (pick: string): Option[] =>
   mark([{ value: "PM", label: "PM", description: "noon to midnight - afternoon / evening" },
         { value: "AM", label: "AM", description: "midnight to noon - night / morning" }], split12(pick).ampm);
 
-export function keepOptions(s: Settings, pick?: number): Option[] {
-  const hours = [...new Set([...s.keepChoices, ...(pick ? [pick] : [])])].sort((a, b) => a - b).slice(0, 25);
-  return mark(hours.map((h) => ({ value: fmtHours(h), label: `${fmtHours(h)} hours after the start` })),
-              fmtHours(pick ?? s.keepHours));
-}
+/** The Instance dropdown; `pick` pre-selects one (editing a raid named after it). */
+export const instanceOptions = (s: Settings, pick?: string): Option[] =>
+  mark(s.instances.map((x) => ({ value: x, label: x })), pick ?? "");
 
 const mark = (opts: Option[], pick?: string) => opts.map((o) => (o.value === pick ? { ...o, default: true } : o));
 

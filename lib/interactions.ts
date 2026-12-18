@@ -39,12 +39,10 @@ export function formValues(components: unknown[] = []) {
   return out;
 }
 
-function readForm(i: Interaction, tz: string, nowMs: number): R.RaidInput {
+function readForm(i: Interaction, keepHours: number, tz: string, nowMs: number): R.RaidInput {
   const v = formValues(i.data?.components);
-  const title = (v.title ?? "").trim().slice(0, 80);
-  if (!title) throw new UserError("Give the raid a name.");
-  const keepHours = Number(v.keep);
-  if (!(keepHours >= 0.5 && keepHours <= 24)) throw new UserError("Pick how long to keep the channels.");
+  const title = ((v.title ?? "").trim() || (v.inst ?? "").trim()).slice(0, 80);
+  if (!title) throw new UserError("Pick an instance or type a name.");
   const time = C.join12(v.time ?? "", v.ampm ?? "");
   if (!time) throw new UserError("Pick a start time and AM or PM.");
   return { title, startTs: C.startFrom(v.day ?? "", time, tz, nowMs), keepHours, note: "" };
@@ -90,7 +88,7 @@ export async function handle(i: Interaction, d: R.Deps): Promise<Result> {
       if (which === "new") {
         if (!isOfficer(i, s)) return { body: reply("Only officers can create raids.") };
         const { tz } = await formTz(d, i.member.user.id, s);
-        const input = readForm(i, tz, nowMs);
+        const input = readForm(i, s.keepHours, tz, nowMs);
         return later({ type: 5, data: { flags: EPH } }, async () => {
           const r = await R.createRaid(d, guildId, i.member!.user.id, input);
           return `✅ Created <#${r.chatId}>.\n**Starts:** ${when(r.startTs, s, tz)}\n`
@@ -101,7 +99,7 @@ export async function handle(i: Interaction, d: R.Deps): Promise<Result> {
       if (!r || r.state === "done") return { body: reply("This raid is over.") };
       if (!isOfficer(i, s, r.creatorId)) return { body: reply("Only officers (or whoever made the raid) can edit it.") };
       const { tz } = await formTz(d, i.member.user.id, s);
-      const input = readForm(i, tz, nowMs);
+      const input = readForm(i, r.keepHours, tz, nowMs);
       return later({ type: 5, data: { flags: EPH } }, async () => {
         const f = await R.editRaid(d, r, { ...input, note: r.note });   // the note is edited on the website
         return `✅ Saved.\n**Starts:** ${when(f.startTs, s, tz)}\nChannels are deleted <t:${C.endTs(f)}:F>.`;

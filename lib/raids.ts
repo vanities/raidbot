@@ -59,21 +59,23 @@ const label = (text: string, component: object, description?: string) =>
 export function raidModal(s: Settings, nowMs: number, tz: string, own: boolean, r?: Raid) {
   const cur = r ? C.localParts(r.startTs, tz) : undefined;
   const start = cur && /:(00|30)$/.test(cur.time) ? cur.time : C.defaultStart(s, tz, nowMs);
+  const named = !!r && s.instances.includes(r.title);     // editing a raid named after an instance: pick it
   return {
     custom_id: r ? `rbm:${r.id}` : "rbm:new",
     title: r ? "Edit raid" : "Create raid",
     components: [
-      label("Raid name", { type: 4, custom_id: "title", style: 1, max_length: 80, placeholder: "Hyjal Summit",
-                           ...(r ? { value: r.title } : {}) },
+      label("Instance", { type: 3, custom_id: "inst", required: false, placeholder: "Pick one, or type a name below",
+                          options: C.instanceOptions(s, named ? r!.title : undefined) }),
+      label("Name (optional)", { type: 4, custom_id: "title", style: 1, max_length: 80, required: false,
+                                 placeholder: "Blank = the instance's name", ...(r && !named ? { value: r.title } : {}) },
             `"Hyjal Summit" → #hyjal-summit-dec-19 (lowercase, spaces → dashes) + 🔊 Hyjal Summit`),
       label("Day", { type: 3, custom_id: "day", options: C.dayOptions(s, nowMs, tz, cur?.day) },
             `${own ? "Your time" : "Server time"}: ${C.zoneHint(tz, nowMs)}`),
       label("Start time", { type: 3, custom_id: "time", options: C.clockOptions(start) },
             own ? "In your own time zone (from the website)"
                 : "Server time. Log in to the website once to pick in your own time zone."),
-      label("AM or PM", { type: 3, custom_id: "ampm", options: C.ampmOptions(start) }),
-      label("Delete the raid's channels", { type: 3, custom_id: "keep", options: C.keepOptions(s, r?.keepHours) },
-            "The raid's chat and voice channels. Post notes in the raid's channel after."),
+      label("AM or PM", { type: 3, custom_id: "ampm", options: C.ampmOptions(start) },
+            `Channels are deleted ${C.fmtHours(r?.keepHours ?? s.keepHours)}h after the start. Post notes in the raid's channel.`),
     ],
   };
 }

@@ -14,8 +14,8 @@ describe("settings", () => {
                             officerRoles: ["12345", "12345", "bad"], allowManageEvents: false, category: "  Raid Night  " });
     expect(s.tz).toBe(C.DEFAULTS.tz);
     expect(s.leadMin).toBe(20);
-    expect(s.keepChoices).toEqual([1.5, 3, 6]);
-    expect(s.keepHours).toBe(1.5);             // 5 isn't a choice and there's no 4 -> first
+    expect(s.keepHours).toBe(5);
+    expect(C.normalize({ keepHours: 99 }).keepHours).toBe(8);   // out of range -> the 8h default
     expect(s.defaultTime).toBe("19:30");
     expect(C.normalize({ defaultTime: "7:15 PM" }).defaultTime).toBe("20:00");     // not a half hour -> default
     expect(s.daysAhead).toBe(25);                       // capped at Discord's 25
@@ -80,11 +80,14 @@ describe("the form", () => {
     expect(C.ampmOptions("09:00").find((o) => o.default)?.value).toBe("AM");
   });
 
-  it("hours dropdown", () => {
-    const k = C.keepOptions(S);
-    expect(k.map((o) => o.value)).toEqual(["2", "3", "4", "5", "6", "12"]);
-    expect(k.filter((o) => o.default).map((o) => o.label)).toEqual(["4 hours after the start"]);
-    expect(C.keepOptions(S, 8).find((o) => o.default)?.value).toBe("8");
+  it("instances: defaults fit Discord, cleaned on save", () => {
+    expect(C.DEFAULTS.instances).toHaveLength(18);
+    expect(C.DEFAULTS.instances.slice(0, 5)).toEqual(["Hyjal Summit", "Barrow Deeps", "Onyxia's Lair", "Weekly dungeon run", "World tour"]);
+    expect(C.normalize({ instances: ["  UBRS ", "ubrs", "", "Strat", ...Array(30).fill(0).map((_, i) => `x${i}`)] }).instances.slice(0, 3))
+      .toEqual(["UBRS", "Strat", "x0"]);
+    expect(C.normalize({ instances: ["", " "] }).instances).toEqual(C.DEFAULTS.instances);     // emptied -> defaults
+    expect(C.normalize({ instances: Array(30).fill(0).map((_, i) => `x${i}`) }).instances).toHaveLength(25);
+    expect(C.instanceOptions(S, "World tour").find((o) => o.default)?.value).toBe("World tour");
   });
 
   it("pre-picks the server's default start in an officer's own time zone", () => {

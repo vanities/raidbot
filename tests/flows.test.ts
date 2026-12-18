@@ -70,7 +70,7 @@ const submit = (custom_id: string, { time, ...v }: Record<string, string>, who =
   return {
   type: 5, token: "tok", guild_id: G, member: who,
   data: { custom_id, components: Object.entries(v).map(([k, val]) => ({ type: 18, component:
-    ["day", "time", "ampm", "keep"].includes(k) ? { type: 3, custom_id: k, values: [val] } : { type: 4, custom_id: k, value: val } })) },
+    ["inst", "day", "time", "ampm"].includes(k) ? { type: 3, custom_id: k, values: [val] } : { type: 4, custom_id: k, value: val } })) },
   };
 };
 async function run(i: Interaction) {
@@ -89,7 +89,7 @@ beforeEach(async () => {
 });
 
 async function createHyjal() {
-  const body = await run(submit("rbm:new", { title: "Hyjal Summit", day: "2026-12-19", time: "20:00", keep: "3", note: "Fire res" }));
+  const body = await run(submit("rbm:new", { title: "Hyjal Summit", day: "2026-12-19", time: "20:00" }));
   expect(body.type).toBe(5);                                   // "thinking…", then the follow-up
   return (await store.active(G))[0];
 }
@@ -102,15 +102,29 @@ describe("creating a raid", () => {
     expect(form.data.custom_id).toBe("rbm:new");
     const json = JSON.stringify(form.data);
     expect(form.data.components).toHaveLength(5);                              // Discord's limit
+    expect(json).not.toContain('"custom_id":"keep"');                          // no delete-after field: always 8h
+    expect(json).toContain('"value":"Upper Blackrock Spire"');
+    expect(json).toContain('"value":"Shaper\'s Terrace"');
+    expect(json).not.toContain("Deadmines");                                      // 50+ only
+    expect(json).toContain('"value":"World tour"');
+    expect(json).toContain('"value":"Weekly dungeon run"');
     expect(json).toContain('"value":"2026-12-18","label":"Today, Fri Dec 18","default":true');   // 8pm is still ahead
     expect(json).toContain('"value":"8:00","label":"8:00","default":true');
     expect(json).toContain('"value":"PM","label":"PM"');
     const hints = (form.data.components as { description?: string }[]).map((c) => c.description ?? "");
-    expect(hints[0]).toBe('"Hyjal Summit" → #hyjal-summit-dec-19 (lowercase, spaces → dashes) + 🔊 Hyjal Summit');
-    expect(hints[1]).toBe("Server time: Central Standard Time (CST) - it's 3:00 PM Fri");
-    expect(hints[2]).toContain("Log in to the website once");
+    expect(hints[1]).toBe('"Hyjal Summit" → #hyjal-summit-dec-19 (lowercase, spaces → dashes) + 🔊 Hyjal Summit');
+    expect(hints[2]).toBe("Server time: Central Standard Time (CST) - it's 3:00 PM Fri");
+    expect(hints[3]).toContain("Log in to the website once");
+    expect(hints[4]).toBe("Channels are deleted 8h after the start. Post notes in the raid's channel.");
+    // an instance with no name: named after the instance
+    await run(submit("rbm:new", { inst: "Upper Blackrock Spire", title: "", day: "2026-12-19", time: "21:00" }));
+    expect((await store.active(G)).map((x) => x.title)).toContain("Upper Blackrock Spire");
+    // a typed name wins over the instance
+    await run(submit("rbm:new", { inst: "Dire Maul East", title: "DM:E gold farm", day: "2026-12-19", time: "21:00" }));
+    expect((await store.active(G)).map((x) => x.title)).toContain("DM:E gold farm");
+    // neither: refused
+    expect((await run(submit("rbm:new", { title: "", day: "2026-12-19", time: "21:00" }))).data.content).toMatch(/instance or type a name/);
     for (const h of hints) expect(h.length).toBeLessThanOrEqual(100);      // Discord cuts hints at 100
-    expect(json).toContain('"label":"4 hours after the start","default":true');
     // limited to the raid-manager roles: Manage Events alone no longer works, the roles and admins do
     await store.saveSettings(G, C.normalize({ tz: TZ, officerRoles: ["777", "888"], allowManageEvents: false }));
     const allowed = async (m: ReturnType<typeof member>) => !/Only officers/.test(String((await run(press("rb:new", m))).data.content));
@@ -124,13 +138,13 @@ describe("creating a raid", () => {
     const r = await createHyjal();
     expect(r.title).toBe("Hyjal Summit");
     expect(r.size).toBe(2);
-    expect(r.keepHours).toBe(3);
+    expect(r.keepHours).toBe(8);                                  // the default: 8h after the start
     expect(DateTime.fromSeconds(r.startTs).setZone(TZ).toFormat("ccc HH:mm")).toBe("Sat 20:00");
     expect(discord.calls).toEqual(["create 4 Raids", "create 0 hyjal-summit-dec-19"]);
     const post = discord.sent(r.chatId!)[0];
     expect(JSON.stringify(post.components)).toContain(`rb:${r.id}:tank`);
     expect(sched.jobs).toEqual([{ raidId: r.id, action: "open", at: r.startTs - 900, v: 0 },
-                                { raidId: r.id, action: "end", at: r.startTs + 3 * 3600, v: 0 }]);
+                                { raidId: r.id, action: "end", at: r.startTs + 8 * 3600, v: 0 }]);
     expect(discord.followups.at(-1)).toMatch(/Created <#\d+>/);
     expect(discord.followups.at(-1)).toContain("(<t:");
     expect(discord.followups.at(-1)).toContain("· Server: Sat Dec 19, 8:00 PM CST");
@@ -139,7 +153,7 @@ describe("creating a raid", () => {
     discord.channelsList.push({ id: "77", name: "Raid", type: 4 });
     await store.saveSettings(G, C.normalize({ ...(await store.settings(G)), categoryId: "77" }));
     discord.calls = [];
-    await run(submit("rbm:new", { title: "Onyxia", day: "2026-12-19", time: "21:00", keep: "3" }));
+    await run(submit("rbm:new", { title: "Onyxia", day: "2026-12-19", time: "21:00" }));
     expect(discord.calls).toEqual(["create 0 onyxia-dec-19"]);
     expect(discord.channelsList.find((c) => c.name === "onyxia-dec-19")?.parent_id).toBe("77");
   });
@@ -149,7 +163,7 @@ describe("creating a raid", () => {
     const form = JSON.stringify((await run(press("rb:new", member("42", MANAGE_EVENTS)))).data);
     expect(form).toContain("Your time: Eastern Standard Time (EST) - it's 4:00 PM Fri");
     expect(form).toContain('"value":"9:00","label":"9:00","default":true');     // 8pm server = 9pm for them
-    await run(submit("rbm:new", { title: "Hyjal", day: "2026-12-19", time: "21:00", keep: "4" }));   // 9pm Eastern
+    await run(submit("rbm:new", { title: "Hyjal", day: "2026-12-19", time: "21:00" }));   // 9pm Eastern
     const r = (await store.active(G))[0];
     expect(DateTime.fromSeconds(r.startTs).setZone(TZ).toFormat("ccc HH:mm")).toBe("Sat 20:00");    // = 8pm Central
     expect(discord.followups.at(-1)).toContain("Server: Sat Dec 19, 8:00 PM CST");
@@ -161,10 +175,10 @@ describe("creating a raid", () => {
   });
 
   it("refuses a time that already passed, and explains missing permissions", async () => {
-    const body = await run(submit("rbm:new", { title: "x", day: "2026-12-18", time: "14:00", keep: "4" }));
+    const body = await run(submit("rbm:new", { title: "x", day: "2026-12-18", time: "14:00" }));
     expect(body.data.content).toMatch(/already passed/);
     discord.failCreate = true;
-    await run(submit("rbm:new", { title: "x", day: "2026-12-19", time: "20:00", keep: "4" }));
+    await run(submit("rbm:new", { title: "x", day: "2026-12-19", time: "20:00" }));
     expect(discord.followups.at(-1)).toMatch(/missing permissions/);
     expect(await store.active(G)).toEqual([]);                 // nothing half-made left behind
   });
@@ -230,7 +244,7 @@ describe("the timer", () => {
     const r = await createHyjal();
     const old = sched.jobs[0];
     await run(press(`rb:${r.id}:edit`, member("42")));          // creator can edit
-    await run(submit(`rbm:${r.id}`, { title: "Hyjal", day: "2026-12-20", time: "21:00", keep: "4" }, member("42")));
+    await run(submit(`rbm:${r.id}`, { title: "Hyjal", day: "2026-12-20", time: "21:00" }, member("42")));
     const fresh = (await store.get(r.id))!;
     expect(fresh.schedV).toBe(1);
     expect(discord.calls).toContain(`rename ${r.chatId} hyjal-dec-20`);       // new name + new day
@@ -246,7 +260,7 @@ describe("the timer", () => {
   it("the daily sweep catches up if the timer never came, and channels deleted by hand don't break it", async () => {
     const r = await createHyjal();
     await discord.deleteChannel(r.chatId!);                       // someone deleted the raid channel themselves
-    now = r.startTs + 3 * 3600 + 60;
+    now = r.startTs + 8 * 3600 + 60;
     expect(await R.sweep(d)).toEqual([`ended ${r.id}`]);
   });
 });

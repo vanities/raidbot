@@ -86,15 +86,15 @@ export default async function GuildPage({ params }: { params: Promise<{ id: stri
             <span className="hint">Server time. The Create raid form offers every half hour with AM/PM and starts on this one,
               shown in each officer&apos;s own time zone once they&apos;ve logged in here.</span></label>
 
-          <div className="field"><span>&quot;Delete the raid&apos;s channels&quot; choices (hours after the start) <CheckAll name="keep" /></span>
-            <div className="grid">{[...new Set([...KEEP, ...s.keepChoices])].sort((a, b) => a - b).map((h) => (
-              <label key={h}><input type="checkbox" name="keep" value={h} defaultChecked={s.keepChoices.includes(h)} /> {fmtHours(h)}h</label>
-            ))}</div></div>
+          <label className="field"><span>Instances in the Create raid form</span>
+            <textarea name="instances" rows={8} defaultValue={s.instances.join("\n")}
+              style={{ width: "100%", background: "var(--bg)", color: "var(--text)", border: "1px solid var(--line)", borderRadius: 6, padding: 6, font: "inherit" }} />
+            <span className="hint">One per line, top to bottom, max 25 (Discord&apos;s limit). Officers can also type any name in the form.</span></label>
 
           <div className="row">
-            <label className="field"><span>Pre-picked</span>
+            <label className="field"><span>Delete the raid&apos;s channels</span>
               <select name="keepHours" defaultValue={String(s.keepHours)}>
-                {[...new Set([...KEEP, ...s.keepChoices])].sort((a, b) => a - b).map((h) => <option key={h} value={h}>{fmtHours(h)} hours</option>)}
+                {[...new Set([...KEEP, s.keepHours])].sort((a, b) => a - b).map((h) => <option key={h} value={h}>{fmtHours(h)} hours after the start</option>)}
               </select></label>
             <label className="field"><span>Voice opens</span>
               <select name="leadMin" defaultValue={String(s.leadMin)}>
@@ -164,6 +164,9 @@ function RaidRow({ r, s, guildId }: { r: Raid; s: Settings; guildId: string }) {
         <form action={updateRaidAction.bind(null, guildId, r.id)} className="small" style={{ marginTop: 6 }}>
           <div className="row">size <input name="size" type="number" min={1} max={80} placeholder="no cap"
             defaultValue={r.size ?? ""} style={{ width: 80 }} /></div>
+          <div className="row">delete channels <select name="keepHours" defaultValue={String(r.keepHours)}>
+            {[...new Set([...KEEP, r.keepHours])].sort((a, b) => a - b).map((h) => <option key={h} value={h}>{fmtHours(h)}h after the start</option>)}
+          </select></div>
           <RaidNote note={r.note} />
           <button className="btn gray small">Save</button>
         </form></td>
