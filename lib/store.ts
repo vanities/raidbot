@@ -1,0 +1,177 @@
+// Storage: raids, sign-ups, per-server settings and where each server's panel lives.
+// PgStore runs on Neon (Postgres); MemStore is the same thing in memory, for tests.
+import { neon } from "@neondatabase/serverless";
+import { normalize, type Raid, type RaidState, type Role, type Settings, type Signup, type Status } from "./core";
+
+export type RaidPatch = Partial<Pick<Raid, "title" | "startTs" | "size" | "note" | "chatId" | "messageId" | "voiceId" |
+  "state" | "keepHours" | "schedV">>;
+export type NewRaid = Pick<Raid, "guildId" | "title" | "startTs" | "size" | "note" | "creatorId" | "keepHours">;
+export type Panel = { channelId: string; messageId: string };
+
+export interface Store {
+  settings(guildId: string): Promise<Settings>;
+  saveSettings(guildId: string, s: Settings): Promise<void>;
+  create(r: NewRaid): Promise<number>;
+  get(id: number): Promise<Raid | null>;
+  update(id: number, patch: RaidPatch): Promise<void>;
+  remove(id: number): Promise<void>;
+  /** Move a raid from one state to another only if it's still in `from` - true if this call made the change. */
+  transition(id: number, from: RaidState, to: RaidState): Promise<boolean>;
+  active(guildId?: string): Promise<Raid[]>;
+  recent(guildId: string, limit: number): Promise<Raid[]>;
+  signup(raidId: number, userId: string): Promise<Signup | null>;
+  setSignup(raidId: number, s: Omit<Signup, "ts">, nowS: number): Promise<void>;
+  panel(guildId: string): Promise<Panel | null>;
+  setPanel(guildId: string, p: Panel): Promise<void>;
+}
+
+export const SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS settings(guild_id TEXT PRIMARY KEY, data JSONB NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS raids(id SERIAL PRIMARY KEY, guild_id TEXT NOT NULL, title TEXT NOT NULL,
+     start_ts BIGINT NOT NULL, size INT, note TEXT NOT NULL DEFAULT '', chat_id TEXT, message_id TEXT, voice_id TEXT,
+     creator_id TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'open', keep_hours REAL NOT NULL,
+     sched_v INT NOT NULL DEFAULT 0, created TIMESTAMPTZ NOT NULL DEFAULT now())`,
+  `CREATE INDEX IF NOT EXISTS raids_guild ON raids(guild_id, state)`,
+  `CREATE TABLE IF NOT EXISTS signups(raid_id INT NOT NULL REFERENCES raids(id) ON DELETE CASCADE, user_id TEXT NOT NULL,
+     name TEXT NOT NULL DEFAULT '', role TEXT, cls TEXT, status TEXT NOT NULL, ts DOUBLE PRECISION NOT NULL,
+     PRIMARY KEY(raid_id, user_id))`,
+  `CREATE TABLE IF NOT EXISTS panels(guild_id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, message_id TEXT NOT NULL)`,
+];
+
+const COLS: Record<keyof RaidPatch, string> = {
+  title: "title", startTs: "start_ts", size: "size", note: "note", chatId: "chat_id", messageId: "message_id",
+  voiceId: "voice_id", state: "state", keepHours: "keep_hours", schedV: "sched_v",
+};
+
+type Row = Record<string, unknown>;
+const toRaid = (r: Row, signups: Signup[]): Raid => ({
+  id: Number(r.id), guildId: String(r.guild_id), title: String(r.title), startTs: Number(r.start_ts),
+  size: r.size == null ? null : Number(r.size), note: String(r.note ?? ""), chatId: (r.chat_id as string) ?? null,
+  messageId: (r.message_id as string) ?? null, voiceId: (r.voice_id as string) ?? null, creatorId: String(r.creator_id),
+  state: r.state as RaidState, keepHours: Number(r.keep_hours), schedV: Number(r.sched_v), signups,
+});
+const toSignup = (r: Row): Signup => ({
+  userId: String(r.user_id), name: String(r.name ?? ""), role: (r.role as Role) ?? null, cls: (r.cls as string) ?? null,
+  status: r.status as Status, ts: Number(r.ts),
+});
+
+export class PgStore implements Store {
+  private sql;
+  private ready: Promise<void> | null = null;
+  constructor(url: string) { this.sql = neon(url); }
+
+  private async q(text: string, params: unknown[] = []): Promise<Row[]> {
+    this.ready ??= (async () => { for (const s of SCHEMA) await this.sql.query(s); })();
+    await this.ready;
+    return (await this.sql.query(text, params)) as Row[];
+  }
+
+  async settings(guildId: string) {
+    const rows = await this.q("SELECT data FROM settings WHERE guild_id=$1", [guildId]);
+    return normalize(rows[0]?.data as Partial<Settings> | undefined);
+  }
+  async saveSettings(guildId: string, s: Settings) {
+    await this.q(`INSERT INTO settings VALUES($1,$2) ON CONFLICT(guild_id) DO UPDATE SET data=excluded.data`,
+                 [guildId, JSON.stringify(normalize(s))]);
+  }
+  async create(r: NewRaid) {
+    const rows = await this.q(`INSERT INTO raids(guild_id,title,start_ts,size,note,creator_id,keep_hours)
+                               VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+                              [r.guildId, r.title, r.startTs, r.size, r.note, r.creatorId, r.keepHours]);
+    return Number(rows[0].id);
+  }
+  private async withSignups(rows: Row[]) {
+    if (!rows.length) return [];
+    const ids = rows.map((r) => Number(r.id));
+    const su = await this.q("SELECT * FROM signups WHERE raid_id = ANY($1::int[]) ORDER BY ts", [ids]);
+    return rows.map((r) => toRaid(r, su.filter((s) => Number(s.raid_id) === Number(r.id)).map(toSignup)));
+  }
+  async get(id: number) {
+    return (await this.withSignups(await this.q("SELECT * FROM raids WHERE id=$1", [id])))[0] ?? null;
+  }
+  async update(id: number, patch: RaidPatch) {
+    const keys = Object.keys(patch) as (keyof RaidPatch)[];
+    if (!keys.length) return;
+    const set = keys.map((k, i) => `${COLS[k]}=$${i + 2}`).join(", ");   // column names come from COLS only
+    await this.q(`UPDATE raids SET ${set} WHERE id=$1`, [id, ...keys.map((k) => patch[k])]);
+  }
+  async remove(id: number) { await this.q("DELETE FROM raids WHERE id=$1", [id]); }
+  async transition(id: number, from: RaidState, to: RaidState) {
+    return (await this.q("UPDATE raids SET state=$3 WHERE id=$1 AND state=$2 RETURNING id", [id, from, to])).length > 0;
+  }
+  async active(guildId?: string) {
+    return this.withSignups(guildId
+      ? await this.q("SELECT * FROM raids WHERE state<>'done' AND guild_id=$1 ORDER BY start_ts", [guildId])
+      : await this.q("SELECT * FROM raids WHERE state<>'done' ORDER BY start_ts"));
+  }
+  async recent(guildId: string, limit: number) {
+    return this.withSignups(await this.q(
+      "SELECT * FROM raids WHERE state='done' AND guild_id=$1 ORDER BY start_ts DESC LIMIT $2", [guildId, limit]));
+  }
+  async signup(raidId: number, userId: string) {
+    const rows = await this.q("SELECT * FROM signups WHERE raid_id=$1 AND user_id=$2", [raidId, userId]);
+    return rows[0] ? toSignup(rows[0]) : null;
+  }
+  // changing class or role keeps your place in line; coming back from tentative/absent goes to the back
+  async setSignup(raidId: number, s: Omit<Signup, "ts">, nowS: number) {
+    await this.q(`INSERT INTO signups VALUES($1,$2,$3,$4,$5,$6,$7)
+      ON CONFLICT(raid_id, user_id) DO UPDATE SET name=excluded.name, role=excluded.role, cls=excluded.cls,
+      status=excluded.status, ts=CASE WHEN signups.status=excluded.status THEN signups.ts ELSE excluded.ts END`,
+      [raidId, s.userId, s.name, s.role, s.cls, s.status, nowS]);
+  }
+  async panel(guildId: string) {
+    const rows = await this.q("SELECT channel_id, message_id FROM panels WHERE guild_id=$1", [guildId]);
+    return rows[0] ? { channelId: String(rows[0].channel_id), messageId: String(rows[0].message_id) } : null;
+  }
+  async setPanel(guildId: string, p: Panel) {
+    await this.q(`INSERT INTO panels VALUES($1,$2,$3) ON CONFLICT(guild_id) DO UPDATE
+                  SET channel_id=excluded.channel_id, message_id=excluded.message_id`, [guildId, p.channelId, p.messageId]);
+  }
+}
+
+export class MemStore implements Store {
+  raids = new Map<number, Omit<Raid, "signups">>();
+  signups = new Map<number, Map<string, Signup>>();
+  settingsMap = new Map<string, Settings>();
+  panels = new Map<string, Panel>();
+  private next = 1;
+
+  async settings(g: string) { return normalize(this.settingsMap.get(g)); }
+  async saveSettings(g: string, s: Settings) { this.settingsMap.set(g, normalize(s)); }
+  async create(r: NewRaid) {
+    const id = this.next++;
+    this.raids.set(id, { ...r, id, chatId: null, messageId: null, voiceId: null, state: "open", schedV: 0 });
+    return id;
+  }
+  async get(id: number) {
+    const r = this.raids.get(id);
+    return r ? { ...r, signups: [...(this.signups.get(id)?.values() ?? [])].sort((a, b) => a.ts - b.ts) } : null;
+  }
+  async update(id: number, patch: RaidPatch) { const r = this.raids.get(id); if (r) Object.assign(r, patch); }
+  async remove(id: number) { this.raids.delete(id); this.signups.delete(id); }
+  async transition(id: number, from: RaidState, to: RaidState) {
+    const r = this.raids.get(id);
+    if (!r || r.state !== from) return false;
+    r.state = to;
+    return true;
+  }
+  async active(g?: string) {
+    const ids = [...this.raids.values()].filter((r) => r.state !== "done" && (!g || r.guildId === g))
+      .sort((a, b) => a.startTs - b.startTs).map((r) => r.id);
+    return Promise.all(ids.map((i) => this.get(i) as Promise<Raid>));
+  }
+  async recent(g: string, limit: number) {
+    const ids = [...this.raids.values()].filter((r) => r.state === "done" && r.guildId === g)
+      .sort((a, b) => b.startTs - a.startTs).slice(0, limit).map((r) => r.id);
+    return Promise.all(ids.map((i) => this.get(i) as Promise<Raid>));
+  }
+  async signup(raidId: number, userId: string) { return this.signups.get(raidId)?.get(userId) ?? null; }
+  async setSignup(raidId: number, s: Omit<Signup, "ts">, nowS: number) {
+    const m = this.signups.get(raidId) ?? new Map<string, Signup>();
+    this.signups.set(raidId, m);
+    const prev = m.get(s.userId);
+    m.set(s.userId, { ...s, ts: prev && prev.status === s.status ? prev.ts : nowS });
+  }
+  async panel(g: string) { return this.panels.get(g) ?? null; }
+  async setPanel(g: string, p: Panel) { this.panels.set(g, p); }
+}

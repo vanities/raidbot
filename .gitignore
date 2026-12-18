@@ -1,6 +1,6 @@
-.venv/
-__pycache__/
-*.db
-data/
-config/
-.env
+node_modules/
+.next/
+.vercel/
+.env*
+next-env.d.ts
+*.tsbuildinfo

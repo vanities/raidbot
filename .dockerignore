@@ -1,6 +1,0 @@
-.venv
-.git
-data
-config
-.env
-**/__pycache__

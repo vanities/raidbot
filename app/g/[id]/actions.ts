@@ -1,0 +1,53 @@
+"use server";
+// Website buttons. Every one re-checks that the logged-in officer may manage this server.
+import { revalidatePath } from "next/cache";
+import { normalize } from "@/lib/core";
+import { deps } from "@/lib/env";
+import { editRaid, endRaid, postPanel, refreshPanel } from "@/lib/raids";
+import { requireGuild } from "@/lib/session";
+
+const all = (f: FormData, k: string) => f.getAll(k).map(String);
+
+export async function saveSettings(guildId: string, f: FormData) {
+  await requireGuild(guildId);
+  const d = deps();
+  await d.store.saveSettings(guildId, normalize({
+    tz: f.get("tz"), leadMin: f.get("leadMin"), keepChoices: all(f, "keep"), keepHours: f.get("keepHours"),
+    startTimes: all(f, "times"), daysAhead: f.get("daysAhead"), defaultSize: f.get("defaultSize"),
+    officerRole: f.get("officerRole"), category: f.get("category"),
+  }));
+  await refreshPanel(d, guildId).catch(() => undefined);
+  revalidatePath(`/g/${guildId}`);
+}
+
+export async function postPanelAction(guildId: string, f: FormData) {
+  await requireGuild(guildId);
+  const channel = String(f.get("channel") ?? "");
+  if (!/^\d+$/.test(channel)) return;
+  const d = deps();
+  const ok = (await d.discord.channels(guildId)).some((c) => c.id === channel && c.type === 0);
+  if (ok) await postPanel(d, guildId, channel);
+  revalidatePath(`/g/${guildId}`);
+}
+
+async function ownRaid(guildId: string, raidId: number) {
+  await requireGuild(guildId);
+  const d = deps();
+  const r = await d.store.get(raidId);
+  return r && r.guildId === guildId && r.state !== "done" ? { d, r } : null;
+}
+
+export async function endRaidAction(guildId: string, raidId: number) {
+  const x = await ownRaid(guildId, raidId);
+  if (x) await endRaid(x.d, raidId);
+  revalidatePath(`/g/${guildId}`);
+}
+
+export async function setSizeAction(guildId: string, raidId: number, f: FormData) {
+  const x = await ownRaid(guildId, raidId);
+  if (!x) return;
+  const n = Number(f.get("size"));
+  const size = Number.isInteger(n) && n >= 1 && n <= 80 ? n : null;
+  await editRaid(x.d, x.r, { title: x.r.title, startTs: x.r.startTs, keepHours: x.r.keepHours, note: x.r.note, size });
+  revalidatePath(`/g/${guildId}`);
+}

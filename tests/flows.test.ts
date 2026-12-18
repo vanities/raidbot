@@ -1,0 +1,225 @@
+// The whole thing with a fake Discord: form -> channel + sign-up -> buttons -> timer opens voice -> timer cleans up.
+import { DateTime } from "luxon";
+import { beforeEach, describe, expect, it } from "vitest";
+import * as C from "@/lib/core";
+import { Discord, DiscordError, type Channel } from "@/lib/discord";
+import { formValues, handle, type Interaction } from "@/lib/interactions";
+import * as R from "@/lib/raids";
+import { FakeScheduler } from "@/lib/schedule";
+import { MemStore } from "@/lib/store";
+
+const TZ = "America/Chicago";
+const G = "900";
+
+class FakeDiscord {
+  channelsList: Channel[] = [{ id: "1", name: "general", type: 0 }];
+  messages = new Map<string, { channel: string; body: Record<string, unknown> }>();
+  calls: string[] = [];
+  followups: string[] = [];
+  failCreate = false;
+  private n = 100;
+  async channels() { return this.channelsList; }
+  async createChannel(_g: string, b: { name: string; type: number; parent_id?: string }) {
+    if (this.failCreate) throw new DiscordError(403, '{"code":50013}', "POST channels");
+    const c = { id: String(this.n++), name: b.name, type: b.type, parent_id: b.parent_id };
+    this.channelsList.push(c);
+    this.calls.push(`create ${b.type} ${b.name}`);
+    return c;
+  }
+  async deleteChannel(id: string) {
+    if (!this.channelsList.some((c) => c.id === id)) throw new DiscordError(404, "", "DELETE");
+    this.channelsList = this.channelsList.filter((c) => c.id !== id);
+    this.calls.push(`delete ${id}`);
+  }
+  async send(channel: string, body: Record<string, unknown>) {
+    const id = String(this.n++);
+    this.messages.set(id, { channel, body });
+    return { id, channel_id: channel };
+  }
+  async edit(_c: string, id: string, body: Record<string, unknown>) {
+    const m = this.messages.get(id);
+    if (!m) throw new DiscordError(404, "", "PATCH");
+    m.body = { ...m.body, ...body };
+    return { id, channel_id: m.channel };
+  }
+  async deleteMessage(_c: string, id: string) { this.messages.delete(id); }
+  async pin() {}
+  async followup(_t: string, body: { content: string }) { this.followups.push(body.content); }
+  sent(channel: string) { return [...this.messages.values()].filter((m) => m.channel === channel).map((m) => m.body); }
+}
+
+let now = DateTime.fromObject({ year: 2026, month: 12, day: 18, hour: 15 }, { zone: TZ }).toSeconds();
+let store: MemStore, discord: FakeDiscord, sched: FakeScheduler, d: R.Deps;
+
+const member = (id: string, perms = "0", roles: string[] = []) =>
+  ({ permissions: perms, roles, nick: null, user: { id, username: `user${id}`, global_name: `User ${id}` } });
+const MANAGE_EVENTS = String(1n << 33n);
+const press = (custom_id: string, who = member("1"), values?: string[]): Interaction =>
+  ({ type: 3, token: "tok", guild_id: G, member: who, data: { custom_id, ...(values ? { values } : {}) } });
+const submit = (custom_id: string, v: Record<string, string>, who = member("42", MANAGE_EVENTS)): Interaction => ({
+  type: 5, token: "tok", guild_id: G, member: who,
+  data: { custom_id, components: Object.entries(v).map(([k, val]) => ({ type: 18, component:
+    ["day", "time", "keep"].includes(k) ? { type: 3, custom_id: k, values: [val] } : { type: 4, custom_id: k, value: val } })) },
+});
+async function run(i: Interaction) {
+  const r = await handle(i, d);
+  if (r.after) await r.after();
+  return r.body as { type: number; data: Record<string, unknown> };
+}
+
+beforeEach(async () => {
+  now = DateTime.fromObject({ year: 2026, month: 12, day: 18, hour: 15 }, { zone: TZ }).toSeconds();
+  store = new MemStore();
+  discord = new FakeDiscord();
+  sched = new FakeScheduler();
+  d = { store, discord: discord as unknown as Discord, scheduler: sched, nowS: () => now };
+  await store.saveSettings(G, C.normalize({ tz: TZ, defaultSize: 2 }));
+});
+
+async function createHyjal() {
+  const body = await run(submit("rbm:new", { title: "Hyjal Summit", day: "2026-12-19", time: "20:00", keep: "3", note: "Fire res" }));
+  expect(body.type).toBe(5);                                   // "thinking…", then the follow-up
+  return (await store.active(G))[0];
+}
+
+describe("creating a raid", () => {
+  it("only officers get the form, and it names the time zone", async () => {
+    expect((await run(press("rb:new"))).data.content).toMatch(/Only officers/);
+    const form = await run(press("rb:new", member("2", MANAGE_EVENTS)));
+    expect(form.type).toBe(9);
+    const json = JSON.stringify(form.data);
+    expect(json).toContain("Central Standard Time - it's 3:00 PM Fri there now");
+    expect(json).toContain('"label":"4 hours after the start","default":true');
+    // the officer role from settings works too
+    await store.saveSettings(G, C.normalize({ tz: TZ, officerRole: "777" }));
+    expect((await run(press("rb:new", member("3", "0", ["777"])))).type).toBe(9);
+  });
+
+  it("makes a channel with the sign-up in it and books the timer", async () => {
+    const r = await createHyjal();
+    expect(r.title).toBe("Hyjal Summit");
+    expect(r.size).toBe(2);
+    expect(r.keepHours).toBe(3);
+    expect(DateTime.fromSeconds(r.startTs).setZone(TZ).toFormat("ccc HH:mm")).toBe("Sat 20:00");
+    expect(discord.calls).toEqual(["create 4 Raids", "create 0 hyjal-summit-dec-19"]);
+    const post = discord.sent(r.chatId!)[0];
+    expect(JSON.stringify(post.components)).toContain(`rb:${r.id}:tank`);
+    expect(sched.jobs).toEqual([{ raidId: r.id, action: "open", at: r.startTs - 900, v: 0 },
+                                { raidId: r.id, action: "end", at: r.startTs + 3 * 3600, v: 0 }]);
+    expect(discord.followups.at(-1)).toMatch(/Created <#\d+>/);
+    expect(discord.followups.at(-1)).toContain("Sat, Dec 19, 8:00 PM CST** server time");
+  });
+
+  it("refuses a time that already passed, and explains missing permissions", async () => {
+    const body = await run(submit("rbm:new", { title: "x", day: "2026-12-18", time: "14:00", keep: "4" }));
+    expect(body.data.content).toMatch(/already passed/);
+    discord.failCreate = true;
+    await run(submit("rbm:new", { title: "x", day: "2026-12-19", time: "20:00", keep: "4" }));
+    expect(discord.followups.at(-1)).toMatch(/missing permissions/);
+    expect(await store.active(G)).toEqual([]);                 // nothing half-made left behind
+  });
+});
+
+describe("signing up", () => {
+  it("role -> class -> on the post; bench past the size; tentative keeps the class", async () => {
+    const r = await createHyjal();
+    const ask = await run(press(`rb:${r.id}:heal`));
+    expect(JSON.stringify(ask.data.components)).toContain('"label":"Priest"');
+    await run(press(`rb:${r.id}:cls:heal`, member("1"), ["Priest"]));
+    await run(press(`rb:${r.id}:cls:dps`, member("2"), ["Mage"]));
+    await run(press(`rb:${r.id}:cls:dps`, member("3"), ["Rogue"]));
+    const post = discord.messages.get(r.messageId!)!.body as { embeds: { description: string; fields: { name: string; value: string }[] }[] };
+    expect(post.embeds[0].description).toContain("**Signed up:** 2/2");
+    expect(post.embeds[0].fields.find((f) => f.name === "Bench (1)")?.value).toBe("<@3> ⚔️ Rogue");
+    // a class that doesn't fit the role is refused
+    expect((await run(press(`rb:${r.id}:cls:tank`, member("4"), ["Mage"]))).data.content).toMatch(/Pick a class/);
+    await run(press(`rb:${r.id}:tent`, member("1")));
+    expect(await store.signup(r.id, "1")).toMatchObject({ status: "tentative", cls: "Priest", name: "User 1" });
+    // picking the role again pre-selects their class
+    expect(JSON.stringify((await run(press(`rb:${r.id}:heal`, member("1")))).data.components))
+      .toContain('"label":"Priest","value":"Priest","default":true');
+  });
+});
+
+describe("the timer", () => {
+  it("opens voice and pings, then deletes both channels when the time's up", async () => {
+    const r = await createHyjal();
+    await run(press(`rb:${r.id}:cls:dps`, member("1"), ["Mage"]));
+    await run(press(`rb:${r.id}:absent`, member("2")));
+    const [openJob, endJob] = sched.jobs;
+    now = openJob.at;
+    expect(await R.runJob(d, openJob)).toBe("opened");
+    expect(await R.runJob(d, openJob)).toBe("noop");             // QStash retried: no second voice channel
+    const live = (await store.get(r.id))!;
+    expect(live.state).toBe("live");
+    const ping = discord.sent(r.chatId!).map((m) => m.content).find((c) => String(c).includes("voice is open"));
+    expect(ping).toContain("<@1>");
+    expect(ping).not.toContain("<@2>");                          // absent isn't pinged
+    now = endJob.at;
+    expect(await R.runJob(d, endJob)).toBe("ended");
+    expect(discord.calls).toContain(`delete ${live.voiceId}`);
+    expect(discord.calls).toContain(`delete ${r.chatId}`);
+    expect((await store.get(r.id))!.state).toBe("done");
+    expect((await run(press(`rb:${r.id}:dps`))).data.content).toMatch(/over/);
+  });
+
+  it("ignores jobs from before an edit, and re-books far-off ones", async () => {
+    const r = await createHyjal();
+    const old = sched.jobs[0];
+    await run(press(`rb:${r.id}:edit`, member("42")));          // creator can edit
+    await run(submit(`rbm:${r.id}`, { title: "Hyjal", day: "2026-12-20", time: "21:00", keep: "4" }, member("42")));
+    const fresh = (await store.get(r.id))!;
+    expect(fresh.schedV).toBe(1);
+    expect(DateTime.fromSeconds(fresh.startTs).setZone(TZ).toFormat("ccc HH:mm")).toBe("Sun 21:00");
+    now = old.at;
+    expect(await R.runJob(d, old)).toBe("stale");
+    const next = sched.jobs.find((j) => j.v === 1 && j.action === "open")!;
+    now = next.at - 3600;
+    expect(await R.runJob(d, next)).toBe("rebooked");
+    expect(discord.sent(r.chatId!).some((m) => String(m.content).includes("Time changed"))).toBe(true);
+  });
+
+  it("the daily sweep catches up if the timer never came, and channels deleted by hand don't break it", async () => {
+    const r = await createHyjal();
+    await discord.deleteChannel(r.chatId!);                       // someone deleted the raid channel themselves
+    now = r.startTs + 3 * 3600 + 60;
+    expect(await R.sweep(d)).toEqual([`ended ${r.id}`]);
+  });
+});
+
+describe("officer buttons", () => {
+  it("only officers or the creator; end now cleans up", async () => {
+    const r = await createHyjal();
+    expect((await run(press(`rb:${r.id}:end`, member("5")))).data.content).toMatch(/Only officers/);
+    const opts = await run(press(`rb:${r.id}:manage`, member("6", MANAGE_EVENTS)));
+    expect(JSON.stringify(opts.data.components)).toContain("Open voice now");
+    await run(press(`rb:${r.id}:opennow`, member("6", MANAGE_EVENTS)));
+    expect((await store.get(r.id))!.state).toBe("live");
+    await run(press(`rb:${r.id}:end`, member("6", MANAGE_EVENTS)));
+    expect((await store.get(r.id))!.state).toBe("done");
+    expect(discord.channelsList.map((c) => c.name)).toEqual(["general", "Raids"]);
+  });
+
+  it("buttons from another server's raid don't work here", async () => {
+    const r = await createHyjal();
+    const other = { ...press(`rb:${r.id}:dps`), guild_id: "123" };
+    expect((await run(other)).data.content).toMatch(/over/);
+  });
+});
+
+describe("panel", () => {
+  it("posting moves it and it lists raids", async () => {
+    await R.postPanel(d, G, "1");
+    const first = (await store.panel(G))!;
+    await createHyjal();
+    const body = discord.messages.get(first.messageId)!.body as { embeds: { description: string }[] };
+    expect(body.embeds[0].description).toContain("Upcoming raids");
+    await R.postPanel(d, G, "1");
+    expect(discord.messages.has(first.messageId)).toBe(false);    // the old one is removed
+  });
+
+  it("reads form values out of labelled rows and old-style rows", () => {
+    expect(formValues([{ type: 18, component: { custom_id: "a", value: "x" } },
+                       { type: 1, components: [{ custom_id: "b", values: ["y"] }] }])).toEqual({ a: "x", b: "y" });
+  });
+});

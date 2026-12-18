@@ -1,0 +1,173 @@
+import Link from "next/link";
+import { DateTime } from "luxon";
+import LocalTime from "@/components/LocalTime";
+import { CLASSES, endTs, fmtHours, ROLE_ICON, ROLES, split, time12, type Raid, type Role, type Settings } from "@/lib/core";
+import { inviteUrl } from "@/lib/discord";
+import { deps, env } from "@/lib/env";
+import { sweep } from "@/lib/raids";
+import { requireGuild } from "@/lib/session";
+import { endRaidAction, postPanelAction, saveSettings, setSizeAction } from "./actions";
+
+export const dynamic = "force-dynamic";
+
+const US_ZONES = ["America/New_York", "America/Chicago", "America/Denver", "America/Phoenix", "America/Los_Angeles",
+                  "America/Anchorage", "Pacific/Honolulu"];
+const KEEP = [1, 2, 3, 4, 5, 6, 8, 10, 12, 24];
+const TIMES = Array.from({ length: 48 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`);
+const serverTime = (ts: number, s: Settings) => DateTime.fromSeconds(ts).setZone(s.tz).toFormat("ccc LLL d, h:mm a ZZZZ");
+
+export default async function GuildPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const { guild } = await requireGuild(id);
+  const d = deps();
+  await sweep(d, id).catch(() => undefined);   // catch up on anything the timer missed
+  const [s, active, recent, panel, channels, roles] = await Promise.all([
+    d.store.settings(id), d.store.active(id), d.store.recent(id, 20), d.store.panel(id),
+    d.discord.channels(id).catch(() => []), d.discord.roles(id).catch(() => []),
+  ]);
+  const text = channels.filter((c) => c.type === 0).sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
+  const zones = [...US_ZONES, ...Intl.supportedValuesOf("timeZone").filter((z) => !US_ZONES.includes(z))];
+  const nowZone = DateTime.now().setZone(s.tz);
+  const cannotSee = channels.length === 0;
+
+  return (
+    <>
+      <div className="top">
+        <div><Link href="/" className="small">← servers</Link><h1>{guild.name}</h1></div>
+        <div className="muted small">Server time: {nowZone.toFormat("ccc h:mm a")} {nowZone.offsetNameLong}</div>
+      </div>
+
+      {cannotSee && (
+        <div className="notice">I can&apos;t see this server&apos;s channels. Make sure the bot is still in it:{" "}
+          <a href={inviteUrl(env("appId"))}>invite link</a>.</div>
+      )}
+
+      <div className="card">
+        <h2>Upcoming raids</h2>
+        {active.length === 0 ? <p className="muted">None yet - officers click <b>Create raid</b> on the panel in Discord.</p> : (
+          <table>
+            <thead><tr><th>Raid</th><th>Starts</th><th>Signed up</th><th>Channels deleted</th><th /></tr></thead>
+            <tbody>{active.map((r) => <RaidRow key={r.id} r={r} s={s} guildId={id} />)}</tbody>
+          </table>
+        )}
+      </div>
+
+      <div className="card">
+        <h2>Raid panel</h2>
+        <p className="small muted">The <b>Create raid</b> button and the list of upcoming raids. Put it in an officers-only
+          channel. {panel ? <>Now in <a href={`https://discord.com/channels/${id}/${panel.channelId}`}>
+            #{text.find((c) => c.id === panel.channelId)?.name ?? "deleted channel"}</a>.</> : "Not posted yet."}</p>
+        <form action={postPanelAction.bind(null, id)} className="row">
+          <select name="channel" defaultValue={panel?.channelId ?? ""} required>
+            <option value="" disabled>Pick a channel…</option>
+            {text.map((c) => <option key={c.id} value={c.id}>#{c.name}</option>)}
+          </select>
+          <button className="btn">{panel ? "Move / re-post panel" : "Post panel"}</button>
+        </form>
+      </div>
+
+      <div className="card">
+        <h2>Settings</h2>
+        <form action={saveSettings.bind(null, id)}>
+          <label className="field"><span>Time zone</span>
+            <select name="tz" defaultValue={s.tz}>{zones.map((z) => <option key={z}>{z}</option>)}</select>
+            <span className="hint">The Create raid form&apos;s days and times are in this zone, and its hints say so.
+              Everyone sees raid times in their own zone in Discord.</span></label>
+
+          <label className="field"><span>Start times in the form</span>
+            <div className="grid">{TIMES.map((t) => (
+              <label key={t}><input type="checkbox" name="times" value={t} defaultChecked={s.startTimes.includes(t)} /> {time12(t)}</label>
+            ))}</div>
+            <span className="hint">Up to 25. Times are in the time zone above.</span></label>
+
+          <label className="field"><span>&quot;Delete the raid&apos;s channels&quot; choices (hours after the start)</span>
+            <div className="grid">{[...new Set([...KEEP, ...s.keepChoices])].sort((a, b) => a - b).map((h) => (
+              <label key={h}><input type="checkbox" name="keep" value={h} defaultChecked={s.keepChoices.includes(h)} /> {fmtHours(h)}h</label>
+            ))}</div></label>
+
+          <div className="row">
+            <label className="field"><span>Pre-picked</span>
+              <select name="keepHours" defaultValue={String(s.keepHours)}>
+                {[...new Set([...KEEP, ...s.keepChoices])].sort((a, b) => a - b).map((h) => <option key={h} value={h}>{fmtHours(h)} hours</option>)}
+              </select></label>
+            <label className="field"><span>Voice opens</span>
+              <select name="leadMin" defaultValue={String(s.leadMin)}>
+                {[0, 5, 10, 15, 20, 30, 45, 60].map((m) => <option key={m} value={m}>{m ? `${m} min before` : "at the start"}</option>)}
+              </select></label>
+            <label className="field"><span>Days to pick from</span>
+              <select name="daysAhead" defaultValue={String(s.daysAhead)}>
+                {[7, 10, 14, 21, 25].map((n) => <option key={n} value={n}>next {n} days</option>)}
+              </select></label>
+            <label className="field"><span>Raid size</span>
+              <input name="defaultSize" type="number" min={1} max={80} placeholder="no cap" defaultValue={s.defaultSize ?? ""} />
+              <span className="hint">Past this, sign-ups go to the bench.</span></label>
+          </div>
+
+          <div className="row">
+            <label className="field"><span>Officer role</span>
+              <select name="officerRole" defaultValue={s.officerRole}>
+                <option value="">(none - Manage Events / Server / Admin only)</option>
+                {roles.filter((r) => !r.managed && r.id !== id).sort((a, b) => b.position - a.position)
+                  .map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+              </select>
+              <span className="hint">Can create raids and log in here.</span></label>
+            <label className="field"><span>Channel category</span>
+              <input name="category" defaultValue={s.category} maxLength={100} />
+              <span className="hint">Raid channels go here (made if missing).</span></label>
+          </div>
+          <button className="btn">Save settings</button>
+        </form>
+      </div>
+
+      <div className="card">
+        <h2>Past raids</h2>
+        {recent.length === 0 ? <p className="muted">None yet.</p> : (
+          <table>
+            <thead><tr><th>Raid</th><th>Started</th><th>Signed up</th></tr></thead>
+            <tbody>{recent.map((r) => {
+              const g = split(r.signups, r.size);
+              return <tr key={r.id}><td>{r.title}</td><td>{serverTime(r.startTs, s)}</td>
+                <td><Roster r={r} label={`${g.tank.length + g.heal.length + g.dps.length} in`} /></td></tr>;
+            })}</tbody>
+          </table>
+        )}
+      </div>
+    </>
+  );
+}
+
+function RaidRow({ r, s, guildId }: { r: Raid; s: Settings; guildId: string }) {
+  const g = split(r.signups, r.size);
+  const n = g.tank.length + g.heal.length + g.dps.length;
+  return (
+    <tr>
+      <td><b>{r.title}</b> <span className={`pill ${r.state}`}>{r.state === "live" ? "voice open" : "planned"}</span><br />
+        {r.chatId && <a className="small" href={`https://discord.com/channels/${guildId}/${r.chatId}`}>open in Discord</a>}</td>
+      <td>{serverTime(r.startTs, s)}<br /><LocalTime ts={r.startTs} /></td>
+      <td>{(Object.keys(ROLES) as Role[]).map((k) => `${ROLE_ICON[k]} ${g[k].length}`).join("  ")}<br />
+        <Roster r={r} label={`${n}${r.size ? `/${r.size}` : ""} in, ${g.tentative.length} tentative`} />
+        <form action={setSizeAction.bind(null, guildId, r.id)} className="row small" style={{ marginTop: 6 }}>
+          size <input name="size" type="number" min={1} max={80} placeholder="no cap" defaultValue={r.size ?? ""} style={{ width: 80 }} />
+          <button className="btn gray small">Set</button>
+        </form></td>
+      <td>{serverTime(endTs(r), s)}<br /><span className="muted small">{fmtHours(r.keepHours)}h after the start</span></td>
+      <td><form action={endRaidAction.bind(null, guildId, r.id)}>
+        <button className="btn red small" title="Deletes the raid's chat and voice channels now">End now</button></form></td>
+    </tr>
+  );
+}
+
+function Roster({ r, label }: { r: Raid; label: string }) {
+  const g = split(r.signups, r.size);
+  const groups: [string, typeof r.signups][] = [
+    ...(Object.keys(ROLES) as Role[]).map((k) => [`${ROLE_ICON[k]} ${ROLES[k]}`, g[k]] as [string, typeof r.signups]),
+    ["Bench", g.bench], ["❔ Tentative", g.tentative], ["✖️ Absent", g.absent],
+  ];
+  return (
+    <details><summary>{label}</summary>
+      {groups.filter(([, list]) => list.length).map(([name, list]) => (
+        <div key={name} className="small"><b>{name}</b>: {list.map((x) => `${x.name}${x.cls && CLASSES ? ` (${x.cls})` : ""}`).join(", ")}</div>
+      ))}
+    </details>
+  );
+}
