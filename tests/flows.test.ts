@@ -26,6 +26,11 @@ class FakeDiscord {
     this.calls.push(`create ${b.type} ${b.name}`);
     return c;
   }
+  async renameChannel(id: string, name: string) {
+    const c = this.channelsList.find((x) => x.id === id);
+    if (c) c.name = name;
+    this.calls.push(`rename ${id} ${name}`);
+  }
   async deleteChannel(id: string) {
     if (!this.channelsList.some((c) => c.id === id)) throw new DiscordError(404, "", "DELETE");
     this.channelsList = this.channelsList.filter((c) => c.id !== id);
@@ -192,6 +197,7 @@ describe("the timer", () => {
     await run(submit(`rbm:${r.id}`, { title: "Hyjal", day: "2026-12-20", time: "21:00", keep: "4" }, member("42")));
     const fresh = (await store.get(r.id))!;
     expect(fresh.schedV).toBe(1);
+    expect(discord.calls).toContain(`rename ${r.chatId} hyjal-dec-20`);       // new name + new day
     expect(DateTime.fromSeconds(fresh.startTs).setZone(TZ).toFormat("ccc HH:mm")).toBe("Sun 21:00");
     now = old.at;
     expect(await R.runJob(d, old)).toBe("stale");

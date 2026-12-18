@@ -125,6 +125,14 @@ export async function editRaid(d: Deps, r: Raid, input: RaidInput & { size?: num
                                ...(reschedule ? { schedV: r.schedV + 1 } : {}) });
   const fresh = (await d.store.get(r.id))!;
   if (reschedule) await bookJobs(d, fresh, s);
+  // a new name or day renames the channels (Discord allows 2 renames per channel per 10 minutes; skip if refused)
+  const chatName = C.channelName(fresh.title, fresh.startTs, s);
+  if (fresh.chatId && chatName !== C.channelName(r.title, r.startTs, s)) {
+    await d.discord.renameChannel(fresh.chatId, chatName).catch(() => undefined);
+  }
+  if (fresh.voiceId && fresh.title !== r.title) {
+    await d.discord.renameChannel(fresh.voiceId, `🔊 ${fresh.title}`.slice(0, 100)).catch(() => undefined);
+  }
   await refreshSignup(d, r.id);
   await refreshPanel(d, r.guildId);
   if (timeChanged && fresh.chatId) {
