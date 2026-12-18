@@ -236,6 +236,60 @@ describe("signing up", () => {
   });
 });
 
+describe("weekly raids", () => {
+  it("officer menu turns it on; when the raid ends next week's is posted once, fresh", async () => {
+    const r = await createHyjal();
+    await run(press(`rb:${r.id}:cls:ranged`, member("1"), ["Fire Mage"]));
+    const menu = JSON.stringify((await run(press(`rb:${r.id}:manage`, member("42")))).data.components);
+    expect(menu).toContain('"value":"none","label":"Don\'t repeat","default":true');
+    expect(menu).not.toContain("Skip next week");                  // only once it repeats
+    const on = await run(press(`rb:${r.id}:repeat`, member("42"), ["fresh"]));
+    expect(on.type).toBe(7);
+    expect(on.data.content).toContain("Next week's is posted when this one ends");
+    expect(JSON.stringify(on.data.components)).toContain("Skip next week");
+    expect((discord.messages.get(r.messageId!)!.body as { embeds: { description: string }[] }).embeds[0].description)
+      .toContain("🔁 Weekly");
+    // members can't change it
+    expect((await run(press(`rb:${r.id}:repeat`, member("7"), ["none"]))).data.content).toMatch(/Only officers/);
+
+    now = (await store.get(r.id))!.startTs + 8 * 3600 + 60;
+    expect(await R.sweep(d)).toEqual([`ended ${r.id}`]);
+    expect(await R.endRaid(d, r.id)).toBe(false);                 // a second end (timer + sweep) posts nothing more
+    const next = await store.active(G);
+    expect(next).toHaveLength(1);
+    expect(next[0]).toMatchObject({ title: "Hyjal Summit", repeat: "fresh", size: 2, keepHours: 8, creatorId: "42" });
+    expect(DateTime.fromSeconds(next[0].startTs).setZone(TZ).toFormat("ccc LLL d HH:mm")).toBe("Sat Dec 26 20:00");
+    expect(next[0].signups).toEqual([]);                           // fresh: everyone signs up again
+    expect(discord.channelsList.some((c) => c.name === "hyjal-summit-dec-26")).toBe(true);
+    expect(sched.jobs.filter((j) => j.raidId === next[0].id).map((j) => j.action)).toEqual(["open", "end"]);
+  });
+
+  it("carries sign-ups over (not Absent), skips a week when asked, and keeps 8pm server time across DST", async () => {
+    const r = await createHyjal();
+    await run(press(`rb:${r.id}:cls:heal`, member("1"), ["Holy Priest"]));
+    await run(press(`rb:${r.id}:cls:melee`, member("2"), ["Fury Warrior"]));
+    await run(press(`rb:${r.id}:absent`, member("3")));
+    await run(press(`rb:${r.id}:repeat`, member("42"), ["carry"]));
+    const skip = await run(press(`rb:${r.id}:skip`, member("42")));
+    expect(skip.data.content).toContain("Next week is skipped");
+    await R.endRaid(d, r.id);
+    const [n] = await store.active(G);
+    expect(DateTime.fromSeconds(n.startTs).setZone(TZ).toFormat("LLL d HH:mm")).toBe("Jan 2 20:00");   // two weeks on
+    expect(n.skipNext).toBe(false);                                // skipping is one time
+    expect(n.signups.map((x) => [x.userId, x.cls, x.status])).toEqual([["1", "Holy Priest", "in"], ["2", "Fury Warrior", "in"]]);
+    // turning it off: ending posts nothing
+    await R.setRepeat(d, n, "none");
+    await R.endRaid(d, n.id);
+    expect(await store.active(G)).toEqual([]);
+    // DST: a Saturday 8pm raid in early March rolls to 8pm the next Saturday (after the clocks change)
+    const march = { startTs: DateTime.fromISO("2027-03-13T20:00", { zone: TZ }).toSeconds(), skipNext: false };
+    const after = C.nextStart(march, await store.settings(G), march.startTs);
+    expect(DateTime.fromSeconds(after).setZone(TZ).toFormat("LLL d HH:mm")).toBe("Mar 20 20:00");
+    // ended very late (bot was down a week): never posts one in the past
+    expect(C.nextStart(march, await store.settings(G), march.startTs + 8 * 86400)).toBeGreaterThan(march.startTs + 8 * 86400);
+  });
+});
+
 describe("the timer", () => {
   it("opens voice and pings, then deletes both channels when the time's up", async () => {
     const r = await createHyjal();

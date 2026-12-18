@@ -1,9 +1,9 @@
 "use server";
 // Website buttons. Every one re-checks that the logged-in officer may manage this server.
 import { revalidatePath } from "next/cache";
-import { normalize } from "@/lib/core";
+import { isRepeat, normalize } from "@/lib/core";
 import { deps } from "@/lib/env";
-import { editRaid, endRaid, postPanel, refreshPanel } from "@/lib/raids";
+import { editRaid, endRaid, postPanel, refreshPanel, setRepeat } from "@/lib/raids";
 import { requireGuild } from "@/lib/session";
 
 const all = (f: FormData, k: string) => f.getAll(k).map(String);
@@ -54,6 +54,8 @@ export async function updateRaidAction(guildId: string, raidId: number, f: FormD
   const note = String(f.get("note") ?? "").trim().slice(0, 400);
   const k = Number(f.get("keepHours"));
   const keepHours = k >= 0.5 && k <= 24 ? k : x.r.keepHours;
-  await editRaid(x.d, x.r, { title: x.r.title, startTs: x.r.startTs, keepHours, note, size });
+  const fresh = await editRaid(x.d, x.r, { title: x.r.title, startTs: x.r.startTs, keepHours, note, size });
+  const repeat = f.get("repeat");
+  await setRepeat(x.d, fresh, isRepeat(repeat) ? repeat : "none", f.get("skipNext") === "on");
   revalidatePath(`/g/${guildId}`);
 }

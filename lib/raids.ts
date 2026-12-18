@@ -45,11 +45,20 @@ export async function icons(d: Deps): Promise<C.Icons> {
 }
 export const resetIconCache = () => { iconCache = null; };
 
-export const manageComponents = (r: Raid) => [row(
+export const manageComponents = (r: Raid) => [
+  row({ type: 3, custom_id: `rb:${r.id}:repeat`, options: (Object.keys(C.REPEAT_LABEL) as C.Repeat[]).map((k) => ({
+    value: k, label: `${k === "none" ? "" : "🔁 "}${C.REPEAT_LABEL[k]}`, default: k === r.repeat,
+    description: k === "fresh" ? "When this one ends, next week's is posted; everyone signs up again"
+      : k === "carry" ? "When this one ends, next week's is posted with these sign-ups (not Absent)" : undefined,
+  })) }),
+  ...(r.repeat !== "none" ? [row(btn(`rb:${r.id}:skip`, r.skipNext ? "Don't skip next week" : "Skip next week", 2,
+                                     r.skipNext ? "↩️" : "⏭️"))] : []),
+  row(
   btn(`rb:${r.id}:edit`, "Edit", 2, "✏️"),
   ...(r.state === "open" ? [btn(`rb:${r.id}:opennow`, "Open voice now", 2, "🔊")] : []),
   btn(`rb:${r.id}:end`, "End raid now (delete channels)", 4, "🏁"),
-)];
+),
+];
 
 const label = (text: string, component: object, description?: string) =>
   ({ type: 18, label: text, ...(description ? { description: description.slice(0, 100) } : {}), component });
@@ -105,10 +114,16 @@ export async function bookJobs(d: Deps, r: Raid, s: Settings) {
 }
 
 export type RaidInput = { title: string; startTs: number; keepHours: number; note: string };
+/** For next week's copy of a repeating raid. */
+type Rollover = { size: number | null; repeat: C.Repeat; carry: C.Signup[] };
 
-export async function createRaid(d: Deps, guildId: string, creatorId: string, input: RaidInput) {
+export async function createRaid(d: Deps, guildId: string, creatorId: string, input: RaidInput, roll?: Rollover) {
   const s = await d.store.settings(guildId);
-  const id = await d.store.create({ guildId, creatorId, size: s.defaultSize, ...input });
+  const id = await d.store.create({ guildId, creatorId, size: roll ? roll.size : s.defaultSize, ...input,
+                                    repeat: roll?.repeat ?? "none" });
+  for (const su of roll?.carry ?? []) {            // carried over in the same order as last week
+    await d.store.setSignup(id, { userId: su.userId, name: su.name, role: su.role, cls: su.cls, status: su.status }, su.ts);
+  }
   let chatId: string | null = null;
   try {
     const cat = await category(d, guildId, s);
@@ -188,8 +203,24 @@ export async function endRaid(d: Deps, raidId: number) {
   for (const id of [r.voiceId, r.chatId]) {
     if (id) await d.discord.deleteChannel(id).catch((e) => { if (!gone(e)) throw e; });
   }
+  if (r.repeat !== "none") {
+    // weekly: post next week's now. Only the call that moved the raid to "done" gets here, so it's posted once.
+    const s = await d.store.settings(r.guildId);
+    const carry = r.repeat === "carry" ? r.signups.filter((x) => x.status !== "absent") : [];
+    await createRaid(d, r.guildId, r.creatorId,
+      { title: r.title, startTs: C.nextStart(r, s, d.nowS()), keepHours: r.keepHours, note: r.note },
+      { size: r.size, repeat: r.repeat, carry })
+      .catch((e) => console.error(`raid ${r.id}: couldn't post next week's`, e));
+  }
   await refreshPanel(d, r.guildId);
   return true;
+}
+
+/** Turn the weekly repeat on/off or change it; "skip next week" is a one-time toggle. */
+export async function setRepeat(d: Deps, r: Raid, repeat: C.Repeat, skipNext = r.skipNext) {
+  await d.store.update(r.id, { repeat, skipNext: repeat === "none" ? false : skipNext });
+  await refreshSignup(d, r.id);
+  return (await d.store.get(r.id))!;
 }
 
 export async function refreshSignup(d: Deps, raidId: number) {

@@ -152,6 +152,16 @@ export async function handle(i: Interaction, d: R.Deps): Promise<Result> {
 
     if (!isOfficer(i, s, r.creatorId)) return { body: reply("Only officers (or whoever made the raid) can do that.") };
     if (action === "manage") return { body: reply("Officer options:", { components: R.manageComponents(r) }) };
+    if (action === "repeat" || action === "skip") {
+      const v = i.data?.values?.[0];
+      const f = action === "repeat"
+        ? await R.setRepeat(d, r, C.isRepeat(v) ? v : "none")
+        : await R.setRepeat(d, r, r.repeat, !r.skipNext);
+      const note = f.repeat === "none" ? "Not repeating."
+        : `🔁 ${C.REPEAT_LABEL[f.repeat]}. ${f.skipNext ? "Next week is skipped - the one after is posted instead."
+          : "Next week's is posted when this one ends."}`;
+      return { body: update(`Officer options:\n-# ${note}`, R.manageComponents(f)) };
+    }
     if (action === "edit") {
       const { tz, own } = await formTz(d, uid, s);
       return { body: { type: 9, data: R.raidModal(s, nowMs, tz, own, r) } };

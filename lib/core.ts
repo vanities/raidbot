@@ -266,11 +266,26 @@ export const showTime = (ts: number, s: Settings) =>
 export type Status = "in" | "tentative" | "absent";
 export type Signup = { userId: string; name: string; role: Role | null; cls: string | null; status: Status; ts: number };
 export type RaidState = "open" | "live" | "done";
+/** Weekly repeat: when a raid ends, next week's is posted - with fresh sign-ups, or with this week's carried over. */
+export type Repeat = "none" | "fresh" | "carry";
+export const isRepeat = (x: unknown): x is Repeat => x === "none" || x === "fresh" || x === "carry";
+export const REPEAT_LABEL: Record<Repeat, string> = {
+  none: "Don't repeat", fresh: "Repeat weekly - fresh sign-ups", carry: "Repeat weekly - carry sign-ups over",
+};
 export type Raid = {
   id: number; guildId: string; title: string; startTs: number; size: number | null; note: string;
   chatId: string | null; messageId: string | null; voiceId: string | null; creatorId: string;
   state: RaidState; keepHours: number; schedV: number; signups: Signup[];
+  repeat: Repeat; skipNext: boolean;     // weekly repeat, and "skip next week" (one time)
 };
+
+/** Next week's start at the same server wall-clock time (8pm stays 8pm across DST), skipping a week if asked,
+ *  and never in the past (e.g. if the raid ended late). */
+export function nextStart(r: Pick<Raid, "startTs" | "skipNext">, s: Settings, nowS: number) {
+  let t = DateTime.fromSeconds(r.startTs).setZone(s.tz).plus({ weeks: r.skipNext ? 2 : 1 });
+  while (t.toSeconds() < nowS + 3600) t = t.plus({ weeks: 1 });
+  return Math.round(t.toSeconds());
+}
 
 export const endTs = (r: Pick<Raid, "startTs" | "keepHours">) => Math.round(r.startTs + r.keepHours * 3600);
 
@@ -311,6 +326,7 @@ export function signupEmbed(r: Raid, s: Settings, icons: Icons = {}) {
     r.size ? `**Signed up:** ${n}/${r.size}` : `**Signed up:** ${n}`,
     (Object.keys(ROLES) as Role[]).map((k) => `${ROLE_ICON[k]} ${g[k].length}`).join(" · "),
   ];
+  if (r.repeat !== "none") desc.push(`🔁 Weekly${r.skipNext ? " - next week is skipped" : ""}`);
   if (r.note) desc.push("", r.note);
   desc.push("");
   if (r.state === "live" && r.voiceId) desc.push(`🔊 **Voice is open:** <#${r.voiceId}>`);

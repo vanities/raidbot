@@ -1,11 +1,12 @@
 // Storage: raids, sign-ups, per-server settings and where each server's panel lives.
 // PgStore runs on Neon (Postgres); MemStore is the same thing in memory, for tests.
 import { neon } from "@neondatabase/serverless";
-import { normalize, type Raid, type RaidState, type Role, type Settings, type Signup, type Status } from "./core";
+import { isRepeat, normalize, type Raid, type RaidState, type Role, type Settings, type Signup, type Status } from "./core";
 
 export type RaidPatch = Partial<Pick<Raid, "title" | "startTs" | "size" | "note" | "chatId" | "messageId" | "voiceId" |
-  "state" | "keepHours" | "schedV">>;
-export type NewRaid = Pick<Raid, "guildId" | "title" | "startTs" | "size" | "note" | "creatorId" | "keepHours">;
+  "state" | "keepHours" | "schedV" | "repeat" | "skipNext">>;
+export type NewRaid = Pick<Raid, "guildId" | "title" | "startTs" | "size" | "note" | "creatorId" | "keepHours">
+  & Partial<Pick<Raid, "repeat">>;
 export type Panel = { channelId: string; messageId: string };
 
 export interface Store {
@@ -40,11 +41,13 @@ export const SCHEMA = [
      PRIMARY KEY(raid_id, user_id))`,
   `CREATE TABLE IF NOT EXISTS panels(guild_id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, message_id TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS user_tz(user_id TEXT PRIMARY KEY, tz TEXT NOT NULL)`,
+  `ALTER TABLE raids ADD COLUMN IF NOT EXISTS repeat TEXT NOT NULL DEFAULT 'none'`,
+  `ALTER TABLE raids ADD COLUMN IF NOT EXISTS skip_next BOOLEAN NOT NULL DEFAULT false`,
 ];
 
 const COLS: Record<keyof RaidPatch, string> = {
   title: "title", startTs: "start_ts", size: "size", note: "note", chatId: "chat_id", messageId: "message_id",
-  voiceId: "voice_id", state: "state", keepHours: "keep_hours", schedV: "sched_v",
+  voiceId: "voice_id", state: "state", keepHours: "keep_hours", schedV: "sched_v", repeat: "repeat", skipNext: "skip_next",
 };
 
 type Row = Record<string, unknown>;
@@ -53,6 +56,7 @@ const toRaid = (r: Row, signups: Signup[]): Raid => ({
   size: r.size == null ? null : Number(r.size), note: String(r.note ?? ""), chatId: (r.chat_id as string) ?? null,
   messageId: (r.message_id as string) ?? null, voiceId: (r.voice_id as string) ?? null, creatorId: String(r.creator_id),
   state: r.state as RaidState, keepHours: Number(r.keep_hours), schedV: Number(r.sched_v), signups,
+  repeat: isRepeat(r.repeat) ? r.repeat : "none", skipNext: r.skip_next === true,
 });
 const toSignup = (r: Row): Signup => ({
   userId: String(r.user_id), name: String(r.name ?? ""), role: (r.role as Role) ?? null, cls: (r.cls as string) ?? null,
@@ -79,9 +83,9 @@ export class PgStore implements Store {
                  [guildId, JSON.stringify(normalize(s))]);
   }
   async create(r: NewRaid) {
-    const rows = await this.q(`INSERT INTO raids(guild_id,title,start_ts,size,note,creator_id,keep_hours)
-                               VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-                              [r.guildId, r.title, r.startTs, r.size, r.note, r.creatorId, r.keepHours]);
+    const rows = await this.q(`INSERT INTO raids(guild_id,title,start_ts,size,note,creator_id,keep_hours,repeat)
+                               VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+                              [r.guildId, r.title, r.startTs, r.size, r.note, r.creatorId, r.keepHours, r.repeat ?? "none"]);
     return Number(rows[0].id);
   }
   private async withSignups(rows: Row[]) {
@@ -151,7 +155,8 @@ export class MemStore implements Store {
   async saveSettings(g: string, s: Settings) { this.settingsMap.set(g, normalize(s)); }
   async create(r: NewRaid) {
     const id = this.next++;
-    this.raids.set(id, { ...r, id, chatId: null, messageId: null, voiceId: null, state: "open", schedV: 0 });
+    this.raids.set(id, { repeat: "none", ...r, id, chatId: null, messageId: null, voiceId: null, state: "open", schedV: 0,
+                         skipNext: false });
     return id;
   }
   async get(id: number) {

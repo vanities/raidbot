@@ -121,7 +121,7 @@ const su = (userId: string, role: C.Role | null, cls: string | null, status: C.S
   ({ userId, name: `n${userId}`, role, cls, status, ts });
 const raid = (p: Partial<C.Raid> = {}): C.Raid => ({
   id: 1, guildId: "9", title: "Hyjal", startTs: 1_000_000, size: null, note: "", chatId: "5", messageId: "6",
-  voiceId: null, creatorId: "42", state: "open", keepHours: 4, schedV: 0, signups: [], ...p });
+  voiceId: null, creatorId: "42", state: "open", keepHours: 4, schedV: 0, signups: [], repeat: "none", skipNext: false, ...p });
 
 describe("roster", () => {
   it("splits by role, bench by sign-up order", () => {

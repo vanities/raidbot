@@ -4,7 +4,7 @@ import CheckAll from "@/components/CheckAll";
 import RaidNote from "@/components/RaidNote";
 import LocalTime from "@/components/LocalTime";
 import TzReporter from "@/components/TzReporter";
-import { endTs, zoneName, fmtHours, ROLE_ICON, ROLES, split, time12, type Raid, type Role, type Settings } from "@/lib/core";
+import { REPEAT_LABEL, type Repeat, endTs, zoneName, fmtHours, ROLE_ICON, ROLES, split, time12, type Raid, type Role, type Settings } from "@/lib/core";
 import { inviteUrl } from "@/lib/discord";
 import { deps, env } from "@/lib/env";
 import { sweep } from "@/lib/raids";
@@ -160,7 +160,7 @@ function RaidRow({ r, s, guildId }: { r: Raid; s: Settings; guildId: string }) {
   const n = g.tank.length + g.heal.length + g.melee.length + g.ranged.length;
   return (
     <tr>
-      <td><b>{r.title}</b> <span className={`pill ${r.state}`}>{r.state === "live" ? "voice open" : "planned"}</span><br />
+      <td><b>{r.title}</b>{r.repeat !== "none" && <span className="muted small"> 🔁 weekly{r.skipNext ? " (skipping next)" : ""}</span>} <span className={`pill ${r.state}`}>{r.state === "live" ? "voice open" : "planned"}</span><br />
         {r.chatId && <a className="small" href={`https://discord.com/channels/${guildId}/${r.chatId}`}>open in Discord</a>}</td>
       <td>{serverTime(r.startTs, s)}<br /><LocalTime ts={r.startTs} /></td>
       <td>{(Object.keys(ROLES) as Role[]).map((k) => `${ROLE_ICON[k]} ${g[k].length}`).join("  ")}<br />
@@ -171,12 +171,17 @@ function RaidRow({ r, s, guildId }: { r: Raid; s: Settings; guildId: string }) {
           <div className="row">delete channels <select name="keepHours" defaultValue={String(r.keepHours)}>
             {[...new Set([...KEEP, r.keepHours])].sort((a, b) => a - b).map((h) => <option key={h} value={h}>{fmtHours(h)}h after the start</option>)}
           </select></div>
+          <div className="row"><select name="repeat" defaultValue={r.repeat}>
+            {(Object.keys(REPEAT_LABEL) as Repeat[]).map((k) => <option key={k} value={k}>{k === "none" ? "" : "🔁 "}{REPEAT_LABEL[k]}</option>)}
+          </select>
+          <label><input type="checkbox" name="skipNext" defaultChecked={r.skipNext} /> skip next week</label></div>
           <RaidNote note={r.note} />
           <button className="btn gray small">Save</button>
         </form></td>
       <td>{serverTime(endTs(r), s)}<br /><span className="muted small">{fmtHours(r.keepHours)}h after the start</span></td>
       <td><form action={endRaidAction.bind(null, guildId, r.id)}>
-        <button className="btn red small" title="Deletes the raid's chat and voice channels now">End now</button></form></td>
+        <button className="btn red small" title={r.repeat === "none" ? "Deletes the raid's chat and voice channels now"
+          : "Deletes this week's channels now and posts next week's"}>End now</button></form></td>
     </tr>
   );
 }
