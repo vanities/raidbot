@@ -43,6 +43,7 @@ export function raidModal(s: Settings, nowMs: number, r?: Raid, tz = s.tz, own =
   const cur = r ? C.localParts(r.startTs, tz) : undefined;
   const zone = C.zoneName(tz, nowMs);
   const whose = own ? "Your time" : "Server time";
+  const start = cur?.time && /:(00|30)$/.test(cur.time) ? cur.time : C.defaultStart(s, tz, nowMs);
   return {
     custom_id: r ? `rbm:${r.id}` : "rbm:new",
     title: r ? "Edit raid" : "Create raid",
@@ -52,13 +53,12 @@ export function raidModal(s: Settings, nowMs: number, r?: Raid, tz = s.tz, own =
             "Names the channels: #hyjal-summit-dec-19 and 🔊 Hyjal Summit"),
       label("Day", { type: 3, custom_id: "day", options: C.dayOptions(s, nowMs, cur?.day, tz) },
             `${whose}: ${C.zoneHint(tz, nowMs)}`),
-      label("Start time", { type: 3, custom_id: "time", options: C.timeOptions(s, cur?.time, tz, nowMs) },
+      label("Start time", { type: 3, custom_id: "time", options: C.clockOptions(start) },
             own ? `${zone} (your time zone, from the website)`
                 : `${zone}. Log in to the website once to get your own time zone here.`),
+      label("AM or PM", { type: 3, custom_id: "ampm", options: C.ampmOptions(start) }),
       label("Delete the raid's channels", { type: 3, custom_id: "keep", options: C.keepOptions(s, r?.keepHours) },
             "The raid's chat channel and voice channel"),
-      label("Note (optional)", { type: 4, custom_id: "note", style: 2, max_length: 400, required: false,
-                                 ...(r?.note ? { value: r.note } : {}) }, "Shown on the sign-up"),
     ],
   };
 }

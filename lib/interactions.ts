@@ -45,7 +45,9 @@ function readForm(i: Interaction, tz: string, nowMs: number): R.RaidInput {
   if (!title) throw new UserError("Give the raid a name.");
   const keepHours = Number(v.keep);
   if (!(keepHours >= 0.5 && keepHours <= 24)) throw new UserError("Pick how long to keep the channels.");
-  return { title, startTs: C.startFrom(v.day ?? "", v.time ?? "", tz, nowMs), keepHours, note: (v.note ?? "").trim().slice(0, 400) };
+  const time = C.join12(v.time ?? "", v.ampm ?? "");
+  if (!time) throw new UserError("Pick a start time and AM or PM.");
+  return { title, startTs: C.startFrom(v.day ?? "", time, tz, nowMs), keepHours, note: (v.note ?? "").trim().slice(0, 400) };
 }
 
 /** The officer's own time zone if they've used the website, else the server's. */
@@ -101,7 +103,7 @@ export async function handle(i: Interaction, d: R.Deps): Promise<Result> {
       const { tz } = await formTz(d, i.member.user.id, s);
       const input = readForm(i, tz, nowMs);
       return later({ type: 5, data: { flags: EPH } }, async () => {
-        const f = await R.editRaid(d, r, input);
+        const f = await R.editRaid(d, r, { ...input, note: r.note });   // the note is edited on the website
         return `✅ Saved.\n**Starts:** ${when(f.startTs, s, tz)}\nChannels are deleted <t:${C.endTs(f)}:F>.`;
       });
     }

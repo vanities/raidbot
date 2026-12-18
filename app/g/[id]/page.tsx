@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { DateTime } from "luxon";
 import CheckAll from "@/components/CheckAll";
+import RaidNote from "@/components/RaidNote";
 import LocalTime from "@/components/LocalTime";
 import TzReporter from "@/components/TzReporter";
 import { CLASSES, endTs, zoneName, fmtHours, ROLE_ICON, ROLES, split, time12, type Raid, type Role, type Settings } from "@/lib/core";
@@ -8,7 +9,7 @@ import { inviteUrl } from "@/lib/discord";
 import { deps, env } from "@/lib/env";
 import { sweep } from "@/lib/raids";
 import { requireGuild } from "@/lib/session";
-import { endRaidAction, postPanelAction, saveSettings, setSizeAction } from "./actions";
+import { endRaidAction, postPanelAction, saveSettings, updateRaidAction } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -78,17 +79,12 @@ export default async function GuildPage({ params }: { params: Promise<{ id: stri
             <span className="hint">Server time. Everyone sees raid times in their own time zone in Discord; the Create raid
               form uses each officer&apos;s own zone once they&apos;ve logged in here, and this one otherwise.</span></label>
 
-          <div className="field"><span>Start times in the form <CheckAll name="times" max={25} pmOnly /></span>
-            <div className="grid">{TIMES.map((t) => (
-              <label key={t}><input type="checkbox" name="times" value={t} defaultChecked={s.startTimes.includes(t)} /> {time12(t)}</label>
-            ))}</div>
-            <span className="hint">Up to 25, in server time (the time zone above). Officers who have logged in here
-              see them converted to their own time in the Discord form.</span></div>
           <label className="field"><span>Pre-picked start time</span>
             <select name="defaultTime" defaultValue={s.defaultTime}>
-              {s.startTimes.map((t) => <option key={t} value={t}>{time12(t)}</option>)}
+              {TIMES.map((t) => <option key={t} value={t}>{time12(t)}</option>)}
             </select>
-            <span className="hint">What the Start time dropdown starts on (save after changing the list above to see new times here).</span></label>
+            <span className="hint">Server time. The Create raid form offers every half hour (with AM/PM) and starts on this,
+              shown in each officer&apos;s own time zone once they&apos;ve logged in here.</span></label>
 
           <div className="field"><span>&quot;Delete the raid&apos;s channels&quot; choices (hours after the start) <CheckAll name="keep" /></span>
             <div className="grid">{[...new Set([...KEEP, ...s.keepChoices])].sort((a, b) => a - b).map((h) => (
@@ -165,9 +161,11 @@ function RaidRow({ r, s, guildId }: { r: Raid; s: Settings; guildId: string }) {
       <td>{serverTime(r.startTs, s)}<br /><LocalTime ts={r.startTs} /></td>
       <td>{(Object.keys(ROLES) as Role[]).map((k) => `${ROLE_ICON[k]} ${g[k].length}`).join("  ")}<br />
         <Roster r={r} label={`${n}${r.size ? `/${r.size}` : ""} in, ${g.tentative.length} tentative`} />
-        <form action={setSizeAction.bind(null, guildId, r.id)} className="row small" style={{ marginTop: 6 }}>
-          size <input name="size" type="number" min={1} max={80} placeholder="no cap" defaultValue={r.size ?? ""} style={{ width: 80 }} />
-          <button className="btn gray small">Set</button>
+        <form action={updateRaidAction.bind(null, guildId, r.id)} className="small" style={{ marginTop: 6 }}>
+          <div className="row">size <input name="size" type="number" min={1} max={80} placeholder="no cap"
+            defaultValue={r.size ?? ""} style={{ width: 80 }} /></div>
+          <RaidNote note={r.note} />
+          <button className="btn gray small">Save</button>
         </form></td>
       <td>{serverTime(endTs(r), s)}<br /><span className="muted small">{fmtHours(r.keepHours)}h after the start</span></td>
       <td><form action={endRaidAction.bind(null, guildId, r.id)}>

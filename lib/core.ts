@@ -18,8 +18,7 @@ export type Settings = {
   leadMin: number;         // voice opens and sign-ups get pinged this long before the start
   keepChoices: number[];   // "delete the raid's channels N hours after the start" dropdown
   keepHours: number;       // which of those is pre-picked
-  startTimes: string[];    // the form's start-time dropdown, "HH:MM" 24h, server time
-  defaultTime: string;     // which of those is pre-picked
+  defaultTime: string;     // the form's pre-picked start time, "HH:MM" 24h, server time
   daysAhead: number;       // the form's day dropdown: today + this many days - 1
   defaultSize: number | null;  // raid size; sign-ups past it go to the bench (null = no cap)
   officerRoles: string[];  // role ids that may create and manage raids (Admin / Manage Server always can)
@@ -33,7 +32,6 @@ export const DEFAULTS: Settings = {
   leadMin: 15,
   keepChoices: [2, 3, 4, 5, 6, 12],
   keepHours: 4,
-  startTimes: ["18:00", "18:30", "19:00", "19:30", "20:00", "20:30", "21:00", "21:30", "22:00", "22:30", "23:00"],
   defaultTime: "20:00",
   daysAhead: 14,
   defaultSize: null,
@@ -51,7 +49,7 @@ const num = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" &
 /** Anything (stored JSON, a website form) -> valid settings. Bad values fall back to the defaults. */
 export function normalize(raw: Partial<Record<keyof Settings | "officerRole", unknown>> | null | undefined): Settings {
   const r = raw ?? {};
-  const s: Settings = { ...DEFAULTS, keepChoices: [...DEFAULTS.keepChoices], startTimes: [...DEFAULTS.startTimes],
+  const s: Settings = { ...DEFAULTS, keepChoices: [...DEFAULTS.keepChoices],
                         officerRoles: [] };
   if (validTz(r.tz)) s.tz = r.tz;
   const lead = num(r.leadMin);
@@ -62,14 +60,8 @@ export function normalize(raw: Partial<Record<keyof Settings | "officerRole", un
   }
   const keep = num(r.keepHours);
   s.keepHours = s.keepChoices.includes(keep) ? keep : s.keepChoices.includes(4) ? 4 : s.keepChoices[0];
-  if (Array.isArray(r.startTimes)) {
-    // Discord dropdowns hold 25 choices: keep the latest 25 (raids are evenings)
-    const t = [...new Set(r.startTimes.map(clock).filter((x): x is string => !!x))].sort().slice(-25);
-    if (t.length) s.startTimes = t;
-  }
   const dflt = clock(r.defaultTime);
-  s.defaultTime = dflt && s.startTimes.includes(dflt) ? dflt
-    : s.startTimes.includes(DEFAULTS.defaultTime) ? DEFAULTS.defaultTime : s.startTimes[Math.floor(s.startTimes.length / 2)];
+  if (dflt && /:(00|30)$/.test(dflt)) s.defaultTime = dflt;
   const days = num(r.daysAhead);
   if (Number.isInteger(days) && days >= 1 && days <= 25) s.daysAhead = days;
   const size = num(r.defaultSize);
@@ -142,14 +134,36 @@ export function convertClock(hhmm: string, s: Settings, tz: string, nowMs: numbe
   return DateTime.fromISO(`${day}T${hhmm}`, { zone: s.tz }).setZone(tz).toFormat("HH:mm");
 }
 
-/** Start-time choices in `tz`, in the order of the server's list. `pick` is already in `tz`. */
-export function timeOptions(s: Settings, pick?: string, tz = s.tz, nowMs = Date.now()): Option[] {
-  const opts: Option[] = s.startTimes.map((t) => {
-    const local = convertClock(t, s, tz, nowMs);
-    return { value: local, label: time12(local), ...(tz !== s.tz ? { description: `${time12(t)} server time` } : {}) };
-  });
-  if (pick && !opts.some((o) => o.value === pick)) opts.push({ value: pick, label: time12(pick), description: "current" });
-  return mark(opts.slice(0, 25), pick ?? convertClock(s.defaultTime, s, tz, nowMs));
+/** Start time = a half-hour dropdown (12:00, 12:30 … 11:30) + an AM/PM dropdown: every time of day, within
+ *  Discord's 25-choice limit. Values are wall-clock in the form's zone. */
+export const HALF_HOURS = Array.from({ length: 24 }, (_, i) => `${i < 2 ? 12 : Math.floor(i / 2)}:${i % 2 ? "30" : "00"}`);
+
+/** "20:00" -> { clock: "8:00", ampm: "PM" } */
+export function split12(hhmm: string) {
+  const [h, m] = hhmm.split(":").map(Number);
+  return { clock: `${h % 12 || 12}:${String(m).padStart(2, "0")}`, ampm: h >= 12 ? "PM" : "AM" };
+}
+
+/** "8:00" + "PM" -> "20:00" (null if not a half hour) */
+export function join12(clock12: string, ampm: string) {
+  if (!HALF_HOURS.includes(clock12) || !["AM", "PM"].includes(ampm)) return null;
+  const [h, m] = clock12.split(":").map(Number);
+  return `${String((h % 12) + (ampm === "PM" ? 12 : 0)).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
+/** The pre-picked start: the server's default time, in the form's zone, rounded to the half hour. */
+export function defaultStart(s: Settings, tz: string, nowMs: number) {
+  const [h, m] = convertClock(s.defaultTime, s, tz, nowMs).split(":").map(Number);
+  const mins = Math.round((h * 60 + m) / 30) * 30 % 1440;
+  return `${String(Math.floor(mins / 60)).padStart(2, "0")}:${String(mins % 60).padStart(2, "0")}`;
+}
+
+export function clockOptions(pick: string): Option[] {
+  return mark(HALF_HOURS.map((c) => ({ value: c, label: c })), split12(pick).clock);
+}
+export function ampmOptions(pick: string): Option[] {
+  return mark([{ value: "PM", label: "PM", description: "afternoon / evening" },
+               { value: "AM", label: "AM", description: "midnight / morning" }], split12(pick).ampm);
 }
 
 export function keepOptions(s: Settings, pick?: number): Option[] {

@@ -10,13 +10,14 @@ describe("settings", () => {
   it("defaults and cleans bad values", () => {
     expect(C.normalize(null)).toEqual(C.DEFAULTS);
     const s = C.normalize({ tz: "Mars/Base", leadMin: "20", keepChoices: [3, "6", 99, 1.5, 3], keepHours: 5,
-                            startTimes: ["8pm", "20:00", "7:30 PM", "nope", "25:00"], daysAhead: 99, defaultSize: "25",
+                            defaultTime: "7:30 PM", daysAhead: 99, defaultSize: "25",
                             officerRoles: ["12345", "12345", "bad"], allowManageEvents: false, category: "  Raid Night  " });
     expect(s.tz).toBe(C.DEFAULTS.tz);
     expect(s.leadMin).toBe(20);
     expect(s.keepChoices).toEqual([1.5, 3, 6]);
     expect(s.keepHours).toBe(1.5);             // 5 isn't a choice and there's no 4 -> first
-    expect(s.startTimes).toEqual(["19:30", "20:00"]);
+    expect(s.defaultTime).toBe("19:30");
+    expect(C.normalize({ defaultTime: "7:15 PM" }).defaultTime).toBe("20:00");     // not a half hour -> default
     expect(s.daysAhead).toBe(14);
     expect(s.defaultSize).toBe(25);
     expect(s.officerRoles).toEqual(["12345"]);
@@ -48,12 +49,27 @@ describe("the form", () => {
     expect(C.dayOptions(S, lateUtc)[0].value).toBe("2026-12-18");
   });
 
-  it("keeps an edited raid's day and time even if they're not in the lists", () => {
+  it("keeps an edited raid's day even if it's not in the list", () => {
     expect(C.dayOptions(S, NOW, "2027-03-01")[0]).toMatchObject({ value: "2027-03-01", default: true });
-    const t = C.timeOptions(S, "17:15");
-    expect(t.find((o) => o.default)).toMatchObject({ value: "17:15", label: "5:15 PM" });
-    expect(C.timeOptions(S)[0]).toEqual({ value: "18:00", label: "6:00 PM" });
-    expect(C.timeOptions(S).find((o) => o.default)?.value).toBe("20:00");      // pre-picked start time
+  });
+
+  it("start time: every half hour + AM/PM", () => {
+    expect(C.HALF_HOURS).toHaveLength(24);
+    expect(C.HALF_HOURS.slice(0, 3)).toEqual(["12:00", "12:30", "1:00"]);
+    expect(C.HALF_HOURS.at(-1)).toBe("11:30");
+    expect(C.split12("20:00")).toEqual({ clock: "8:00", ampm: "PM" });
+    expect(C.split12("00:30")).toEqual({ clock: "12:30", ampm: "AM" });
+    expect(C.split12("12:00")).toEqual({ clock: "12:00", ampm: "PM" });
+    expect(C.join12("8:00", "PM")).toBe("20:00");
+    expect(C.join12("12:00", "AM")).toBe("00:00");
+    expect(C.join12("12:30", "PM")).toBe("12:30");
+    expect(C.join12("8:15", "PM")).toBeNull();
+    expect(C.join12("8:00", "XM")).toBeNull();
+    for (const t of C.HALF_HOURS) for (const ap of ["AM", "PM"]) {          // every choice round-trips
+      expect(C.split12(C.join12(t, ap)!)).toEqual({ clock: t, ampm: ap });
+    }
+    expect(C.clockOptions("20:00").find((o) => o.default)?.value).toBe("8:00");
+    expect(C.ampmOptions("20:00").find((o) => o.default)?.value).toBe("PM");
   });
 
   it("hours dropdown", () => {
@@ -63,20 +79,12 @@ describe("the form", () => {
     expect(C.keepOptions(S, 8).find((o) => o.default)?.value).toBe("8");
   });
 
-  it("shows an officer the server's start times in their own time zone", () => {
-    const ny = C.timeOptions(S, undefined, "America/New_York", NOW);
-    expect(ny[0]).toEqual({ value: "19:00", label: "7:00 PM", description: "6:00 PM server time" });
-    expect(ny.find((o) => o.default)?.value).toBe("21:00");                  // 8pm server = 9pm Eastern
+  it("pre-picks the server's default start in an officer's own time zone", () => {
+    expect(C.defaultStart(S, TZ, NOW)).toBe("20:00");
+    expect(C.defaultStart(S, "America/New_York", NOW)).toBe("21:00");      // 8pm Central = 9pm Eastern
+    expect(C.defaultStart(S, "Asia/Kolkata", NOW)).toBe("07:30");          // 7:30am next day there (+11:30)
     expect(C.dayOptions(S, DateTime.fromISO("2026-12-19T04:30:00Z").toMillis(), undefined, "America/New_York")[0].value)
       .toBe("2026-12-18");                                                   // 11:30pm Eastern is still the 18th there
-    expect(C.normalize({ startTimes: ["19:00", "21:00"], defaultTime: "20:00" }).defaultTime).toBe("21:00");   // removed from the list -> the middle one
-    expect(C.normalize({ defaultTime: "21:30" }).defaultTime).toBe("21:30");
-    // all 48 half-hours ticked: Discord's 25-choice limit keeps the latest (the PM ones), not midnight to noon
-    const all = Array.from({ length: 48 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`);
-    const kept = C.normalize({ startTimes: all }).startTimes;
-    expect(kept).toHaveLength(25);
-    expect(kept[0]).toBe("11:30");
-    expect(kept.at(-1)).toBe("23:30");
   });
 
   it("says what time zone and what time it is there", () => {

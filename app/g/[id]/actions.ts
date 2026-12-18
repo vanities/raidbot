@@ -13,7 +13,7 @@ export async function saveSettings(guildId: string, f: FormData) {
   const d = deps();
   await d.store.saveSettings(guildId, normalize({
     tz: f.get("tz"), leadMin: f.get("leadMin"), keepChoices: all(f, "keep"), keepHours: f.get("keepHours"),
-    startTimes: all(f, "times"), defaultTime: f.get("defaultTime"), daysAhead: f.get("daysAhead"), defaultSize: f.get("defaultSize"),
+    defaultTime: f.get("defaultTime"), daysAhead: f.get("daysAhead"), defaultSize: f.get("defaultSize"),
     officerRoles: all(f, "roles"), allowManageEvents: f.get("allowManageEvents") === "on",
     categoryId: f.get("categoryId"), category: f.get("category"),
   }));
@@ -44,11 +44,12 @@ export async function endRaidAction(guildId: string, raidId: number) {
   revalidatePath(`/g/${guildId}`);
 }
 
-export async function setSizeAction(guildId: string, raidId: number, f: FormData) {
+export async function updateRaidAction(guildId: string, raidId: number, f: FormData) {
   const x = await ownRaid(guildId, raidId);
   if (!x) return;
   const n = Number(f.get("size"));
   const size = Number.isInteger(n) && n >= 1 && n <= 80 ? n : null;
-  await editRaid(x.d, x.r, { title: x.r.title, startTs: x.r.startTs, keepHours: x.r.keepHours, note: x.r.note, size });
+  const note = String(f.get("note") ?? "").trim().slice(0, 400);
+  await editRaid(x.d, x.r, { title: x.r.title, startTs: x.r.startTs, keepHours: x.r.keepHours, note, size });
   revalidatePath(`/g/${guildId}`);
 }
