@@ -90,9 +90,12 @@ describe("creating a raid", () => {
     const json = JSON.stringify(form.data);
     expect(json).toContain("Central Standard Time - it's 3:00 PM Fri there now");
     expect(json).toContain('"label":"4 hours after the start","default":true');
-    // the officer role from settings works too
-    await store.saveSettings(G, C.normalize({ tz: TZ, officerRole: "777" }));
+    // limited to the raid-manager roles: Manage Events alone no longer works, the roles and admins do
+    await store.saveSettings(G, C.normalize({ tz: TZ, officerRoles: ["777", "888"], allowManageEvents: false }));
     expect((await run(press("rb:new", member("3", "0", ["777"])))).type).toBe(9);
+    expect((await run(press("rb:new", member("4", "0", ["888", "1"])))).type).toBe(9);
+    expect((await run(press("rb:new", member("5", MANAGE_EVENTS)))).data.content).toMatch(/Only officers/);
+    expect((await run(press("rb:new", member("6", String(1n << 3n))))).type).toBe(9);           // admin
   });
 
   it("makes a channel with the sign-up in it and books the timer", async () => {

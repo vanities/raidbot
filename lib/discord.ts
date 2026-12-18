@@ -6,6 +6,14 @@ export const API = "https://discord.com/api/v10";
 export const BOT_PERMS = (1n << 10n) | (1n << 4n) | (1n << 11n) | (1n << 14n) | (1n << 16n) | (1n << 51n);
 export const PERM = { ADMIN: 1n << 3n, MANAGE_GUILD: 1n << 5n, MANAGE_EVENTS: 1n << 33n };
 
+/** Who may create and manage raids and use the website: Admin / Manage Server always (so nobody gets locked out),
+ *  Manage Events if the server allows it, and anyone with one of the server's raid-manager roles. */
+export function canManage(perms: bigint, roles: string[], s: { officerRoles: string[]; allowManageEvents: boolean }) {
+  if (perms & (PERM.ADMIN | PERM.MANAGE_GUILD)) return true;
+  if (s.allowManageEvents && perms & PERM.MANAGE_EVENTS) return true;
+  return roles.some((r) => s.officerRoles.includes(r));
+}
+
 export const inviteUrl = (appId: string) =>
   `https://discord.com/oauth2/authorize?client_id=${appId}&scope=bot&permissions=${BOT_PERMS}`;
 

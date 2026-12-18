@@ -2,7 +2,7 @@
 // within 3 seconds) and, for slow work like making channels, a job to finish after replying.
 import * as C from "./core";
 import { UserError } from "./core";
-import { PERM } from "./discord";
+import { canManage } from "./discord";
 import * as R from "./raids";
 
 const EPH = 64;   // only the person who clicked sees the reply
@@ -21,10 +21,8 @@ export type Result = { body: object; after?: () => Promise<void> };
 const name = (i: Interaction) => i.member?.nick || i.member?.user.global_name || i.member?.user.username || "someone";
 
 export function isOfficer(i: Interaction, s: C.Settings, creatorId?: string) {
-  const p = BigInt(i.member?.permissions ?? "0");
-  if (p & (PERM.ADMIN | PERM.MANAGE_GUILD | PERM.MANAGE_EVENTS)) return true;
   if (creatorId && i.member?.user.id === creatorId) return true;
-  return !!s.officerRole && !!i.member?.roles?.includes(s.officerRole);
+  return canManage(BigInt(i.member?.permissions ?? "0"), i.member?.roles ?? [], s);
 }
 
 /** A submitted form -> {custom_id: value}. Text boxes give a value, dropdowns give values[0]. */

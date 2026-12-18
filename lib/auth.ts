@@ -1,6 +1,6 @@
 // "Log in with Discord" for the website, and a signed session cookie. Officers only: at login we check, for every
 // server the bot is in, whether this person has Manage Events / Manage Server / Admin or the server's officer role.
-import { API, Discord, PERM } from "./discord";
+import { API, canManage, Discord } from "./discord";
 import type { Store } from "./store";
 
 export type Guild = { id: string; name: string; icon: string | null };
@@ -73,11 +73,12 @@ export async function login(code: string, o: { clientId: string; clientSecret: s
   const guilds: Guild[] = [];
   for (const g of theirs.filter((g) => botIn.has(g.id))) {
     const p = BigInt(g.permissions);
-    let ok = (p & (PERM.ADMIN | PERM.MANAGE_GUILD | PERM.MANAGE_EVENTS)) !== 0n;
-    if (!ok) {
-      const role = (await o.store.settings(g.id)).officerRole;
-      if (role) ok = (await get<{ roles: string[] }>(`/users/@me/guilds/${g.id}/member`).catch(() => ({ roles: [] as string[] }))).roles
-        .includes(role);
+    const s = await o.store.settings(g.id);
+    let ok = canManage(p, [], s);
+    if (!ok && s.officerRoles.length) {
+      const roles = (await get<{ roles: string[] }>(`/users/@me/guilds/${g.id}/member`)
+        .catch(() => ({ roles: [] as string[] }))).roles;
+      ok = canManage(p, roles, s);
     }
     if (ok) guilds.push({ id: g.id, name: g.name, icon: g.icon });
   }

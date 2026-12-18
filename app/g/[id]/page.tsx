@@ -25,6 +25,7 @@ export default async function GuildPage({ params }: { params: Promise<{ id: stri
     d.store.settings(id), d.store.active(id), d.store.recent(id, 20), d.store.panel(id),
     d.discord.channels(id).catch(() => []), d.discord.roles(id).catch(() => []),
   ]);
+  const managerRoles = roles.filter((r) => !r.managed && r.id !== id).sort((a, b) => b.position - a.position);
   const text = channels.filter((c) => c.type === 0).sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
   const zones = [...US_ZONES, ...Intl.supportedValuesOf("timeZone").filter((z) => !US_ZONES.includes(z))];
   const nowZone = DateTime.now().setZone(s.tz);
@@ -104,13 +105,16 @@ export default async function GuildPage({ params }: { params: Promise<{ id: stri
           </div>
 
           <div className="row">
-            <label className="field"><span>Officer role</span>
-              <select name="officerRole" defaultValue={s.officerRole}>
-                <option value="">(none - Manage Events / Server / Admin only)</option>
-                {roles.filter((r) => !r.managed && r.id !== id).sort((a, b) => b.position - a.position)
-                  .map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-              </select>
-              <span className="hint">Can create raids and log in here.</span></label>
+          </div>
+          <label className="field"><span>Who can create raids</span>
+            <div className="grid">{managerRoles.map((r) => (
+              <label key={r.id}><input type="checkbox" name="roles" value={r.id} defaultChecked={s.officerRoles.includes(r.id)} /> {r.name}</label>
+            ))}</div>
+            <label style={{ display: "block", marginTop: 8 }}><input type="checkbox" name="allowManageEvents"
+              defaultChecked={s.allowManageEvents} /> Also anyone with the <b>Manage Events</b> permission</label>
+            <span className="hint">These people get the Create raid button and this website. Admins and Manage Server
+              always can (so nobody gets locked out), and whoever created a raid can edit or end it.</span></label>
+          <div className="row">
             <label className="field"><span>Channel category</span>
               <input name="category" defaultValue={s.category} maxLength={100} />
               <span className="hint">Raid channels go here (made if missing).</span></label>

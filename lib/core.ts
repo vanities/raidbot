@@ -21,7 +21,8 @@ export type Settings = {
   startTimes: string[];    // the form's start-time dropdown, "HH:MM" 24h
   daysAhead: number;       // the form's day dropdown: today + this many days - 1
   defaultSize: number | null;  // raid size; sign-ups past it go to the bench (null = no cap)
-  officerRole: string;     // role id that may create and manage raids (besides Manage Events / Server / Admin)
+  officerRoles: string[];  // role ids that may create and manage raids (Admin / Manage Server always can)
+  allowManageEvents: boolean;  // also anyone with the Manage Events permission
   category: string;        // raid channels go in this category (made if missing)
 };
 
@@ -33,7 +34,8 @@ export const DEFAULTS: Settings = {
   startTimes: ["18:00", "18:30", "19:00", "19:30", "20:00", "20:30", "21:00", "21:30", "22:00", "22:30", "23:00"],
   daysAhead: 14,
   defaultSize: null,
-  officerRole: "",
+  officerRoles: [],
+  allowManageEvents: true,
   category: "Raids",
 };
 
@@ -43,9 +45,10 @@ export const validTz = (tz: unknown): tz is string =>
 const num = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v) : NaN);
 
 /** Anything (stored JSON, a website form) -> valid settings. Bad values fall back to the defaults. */
-export function normalize(raw: Partial<Record<keyof Settings, unknown>> | null | undefined): Settings {
+export function normalize(raw: Partial<Record<keyof Settings | "officerRole", unknown>> | null | undefined): Settings {
   const r = raw ?? {};
-  const s: Settings = { ...DEFAULTS, keepChoices: [...DEFAULTS.keepChoices], startTimes: [...DEFAULTS.startTimes] };
+  const s: Settings = { ...DEFAULTS, keepChoices: [...DEFAULTS.keepChoices], startTimes: [...DEFAULTS.startTimes],
+                        officerRoles: [] };
   if (validTz(r.tz)) s.tz = r.tz;
   const lead = num(r.leadMin);
   if (Number.isInteger(lead) && lead >= 0 && lead <= 120) s.leadMin = lead;
@@ -63,7 +66,9 @@ export function normalize(raw: Partial<Record<keyof Settings, unknown>> | null |
   if (Number.isInteger(days) && days >= 1 && days <= 25) s.daysAhead = days;
   const size = num(r.defaultSize);
   s.defaultSize = Number.isInteger(size) && size >= 1 && size <= 80 ? size : null;
-  if (typeof r.officerRole === "string" && /^\d{0,25}$/.test(r.officerRole)) s.officerRole = r.officerRole;
+  const roles = Array.isArray(r.officerRoles) ? r.officerRoles : r.officerRole ? [r.officerRole] : [];   // old: one role
+  s.officerRoles = [...new Set(roles.filter((x): x is string => typeof x === "string" && /^\d{1,25}$/.test(x)))].slice(0, 25);
+  if (typeof r.allowManageEvents === "boolean") s.allowManageEvents = r.allowManageEvents;
   if (typeof r.category === "string" && r.category.trim()) s.category = r.category.trim().slice(0, 100);
   return s;
 }

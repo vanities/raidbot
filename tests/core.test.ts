@@ -11,7 +11,7 @@ describe("settings", () => {
     expect(C.normalize(null)).toEqual(C.DEFAULTS);
     const s = C.normalize({ tz: "Mars/Base", leadMin: "20", keepChoices: [3, "6", 99, 1.5, 3], keepHours: 5,
                             startTimes: ["8pm", "20:00", "7:30 PM", "nope", "25:00"], daysAhead: 99, defaultSize: "25",
-                            officerRole: "12345", category: "  Raid Night  " });
+                            officerRoles: ["12345", "12345", "bad"], allowManageEvents: false, category: "  Raid Night  " });
     expect(s.tz).toBe(C.DEFAULTS.tz);
     expect(s.leadMin).toBe(20);
     expect(s.keepChoices).toEqual([1.5, 3, 6]);
@@ -19,9 +19,12 @@ describe("settings", () => {
     expect(s.startTimes).toEqual(["19:30", "20:00"]);
     expect(s.daysAhead).toBe(14);
     expect(s.defaultSize).toBe(25);
-    expect(s.officerRole).toBe("12345");
+    expect(s.officerRoles).toEqual(["12345"]);
+    expect(s.allowManageEvents).toBe(false);
+    expect(C.normalize({}).allowManageEvents).toBe(true);
+    expect(C.normalize({ officerRole: "777" }).officerRoles).toEqual(["777"]);   // older single-role setting
     expect(s.category).toBe("Raid Night");
-    expect(C.normalize({ officerRole: "<@&1> drop table" }).officerRole).toBe("");
+    expect(C.normalize({ officerRoles: ["<@&1> drop table"] }).officerRoles).toEqual([]);
     expect(C.normalize({ defaultSize: "" }).defaultSize).toBeNull();
   });
 
