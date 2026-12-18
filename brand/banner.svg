@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1360" height="480" viewBox="0 0 1360 480">
+  <defs>
+    <radialGradient id="bg" cx="28%" cy="50%" r="90%">
+      <stop offset="0" stop-color="#3a2d8f"/><stop offset="0.5" stop-color="#17133f"/><stop offset="1" stop-color="#07061a"/>
+    </radialGradient>
+    <linearGradient id="streak" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#7a63ff" stop-opacity="0"/><stop offset="0.5" stop-color="#7a63ff" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#3ee0ff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="title" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff4cf"/><stop offset="0.55" stop-color="#f4b73a"/><stop offset="1" stop-color="#c47a12"/>
+    </linearGradient>
+    <filter id="glow" x="-20%" y="-50%" width="140%" height="200%">
+      <feGaussianBlur stdDeviation="10" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="softglow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="5" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect width="1360" height="480" fill="url(#bg)"/>
+  <g fill="#fff">
+    <circle cx="560" cy="60" r="3" opacity="0.7"/><circle cx="1290" cy="70" r="4" opacity="0.8"/>
+    <circle cx="1180" cy="420" r="3" opacity="0.6"/><circle cx="700" cy="440" r="2.5" opacity="0.5"/>
+    <circle cx="980" cy="40" r="2.5" opacity="0.6"/><circle cx="60" cy="430" r="3" opacity="0.5"/>
+    <circle cx="1320" cy="250" r="2.5" opacity="0.6"/>
+  </g>
+  <g fill="#e6ddff" filter="url(#softglow)">
+    <path d="M860 90 l7 19 19 7 -19 7 -7 19 -7 -19 -19 -7 19 -7z"/>
+    <path d="M760 400 l5 13 13 5 -13 5 -5 13 -5 -13 -13 -5 13 -5z"/>
+  </g>
+  <rect x="40" y="268" width="860" height="4" rx="2" fill="url(#streak)" filter="url(#glow)"/>
+  <!-- the shield, right (the profile avatar covers the bottom-left corner) -->
+  <image href="icon-clean.png" x="900" y="20" width="440" height="440"/>
+  <text x="70" y="180" font-family="Georgia, 'DejaVu Serif', serif" font-weight="700"
+        font-size="96" letter-spacing="3" fill="url(#title)" stroke="#4a2c05" stroke-width="3" filter="url(#glow)">RAID PLANNER</text>
+  <text x="74" y="244" font-family="'Noto Sans', 'DejaVu Sans', sans-serif" font-size="36" fill="#cfc8ff">Sign up · Voice at raid time · Auto cleanup</text>
+  <text x="74" y="320" font-family="'Noto Sans', 'DejaVu Sans', sans-serif" font-size="30" fill="#8f86d9">🛡️ Tank   💚 Healer   ⚔️ DPS</text>
+</svg>
