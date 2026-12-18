@@ -37,21 +37,23 @@ export const manageComponents = (r: Raid) => [row(
 const label = (text: string, component: object, description?: string) =>
   ({ type: 18, label: text, ...(description ? { description: description.slice(0, 100) } : {}), component });
 
-/** The Create / Edit raid form. Day, time and how long to keep the channels are dropdowns; hints name the zone. */
-export function raidModal(s: Settings, nowMs: number, r?: Raid) {
-  const cur = r ? C.localParts(r.startTs, s) : undefined;
-  const zone = DateTime.fromMillis(nowMs).setZone(s.tz).offsetNameLong ?? s.tz;
+/** The Create / Edit raid form. Day, time and how long to keep the channels are dropdowns; hints name the zone.
+ *  `tz` is the officer's own time zone when known (`own`), else the server's. */
+export function raidModal(s: Settings, nowMs: number, r?: Raid, tz = s.tz, own = false) {
+  const cur = r ? C.localParts(r.startTs, tz) : undefined;
+  const zone = C.zoneName(tz, nowMs);
+  const whose = own ? "Your time" : "Server time";
   return {
     custom_id: r ? `rbm:${r.id}` : "rbm:new",
     title: r ? "Edit raid" : "Create raid",
     components: [
       label("Raid", { type: 4, custom_id: "title", style: 1, max_length: 80, placeholder: "Hyjal Summit",
                       ...(r ? { value: r.title } : {}) }),
-      label("Day", { type: 3, custom_id: "day", options: C.dayOptions(s, nowMs, cur?.day) },
-            `Server time: ${C.zoneHint(s, nowMs)}`),
-      label("Start time", { type: 3, custom_id: "time", options: C.timeOptions(s, cur?.time),
-                            ...(cur ? {} : { placeholder: "Pick a start time" }) },
-            `${zone}. You'll see it in your own time after you submit.`),
+      label("Day", { type: 3, custom_id: "day", options: C.dayOptions(s, nowMs, cur?.day, tz) },
+            `${whose}: ${C.zoneHint(tz, nowMs)}`),
+      label("Start time", { type: 3, custom_id: "time", options: C.timeOptions(s, cur?.time, tz, nowMs) },
+            own ? `${zone} (your time zone, from the website)`
+                : `${zone}. Log in to the website once to get your own time zone here.`),
       label("Delete the raid's channels", { type: 3, custom_id: "keep", options: C.keepOptions(s, r?.keepHours) },
             "The raid's chat channel and voice channel"),
       label("Note (optional)", { type: 4, custom_id: "note", style: 2, max_length: 400, required: false,
@@ -177,8 +179,7 @@ export function panelEmbed(raids: Raid[], s: Settings, nowMs: number) {
     description: "Click **Create raid**, pick the day, time and how long to keep the channels. The bot makes a "
       + "channel with the sign-up in it, opens a voice channel and pings everyone signed up "
       + `${s.leadMin} min before the start, and deletes both channels when the time's up.\n\n${C.panelText(raids)}`,
-    footer: { text: `Times are in ${DateTime.fromMillis(nowMs).setZone(s.tz).offsetNameLong ?? s.tz}. `
-      + "Everyone sees them in their own time zone." },
+    footer: { text: `Server time is ${C.zoneName(s.tz, nowMs)}. Raid times above show in your own time zone.` },
   };
 }
 

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { inviteUrl } from "@/lib/discord";
 import { baseUrl, env, missing } from "@/lib/env";
 import { session } from "@/lib/session";
+import TzReporter from "@/components/TzReporter";
 
 export const dynamic = "force-dynamic";
 
@@ -44,6 +45,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
       ) : (
         <div className="card">
           <h2>Your servers</h2>
+          <p><TzReporter /></p>
           {me.guilds.length ? (
             <div className="servers">
               {me.guilds.map((g) => (

@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { DateTime } from "luxon";
+import CheckAll from "@/components/CheckAll";
 import LocalTime from "@/components/LocalTime";
-import { CLASSES, endTs, fmtHours, ROLE_ICON, ROLES, split, time12, type Raid, type Role, type Settings } from "@/lib/core";
+import TzReporter from "@/components/TzReporter";
+import { CLASSES, endTs, zoneName, fmtHours, ROLE_ICON, ROLES, split, time12, type Raid, type Role, type Settings } from "@/lib/core";
 import { inviteUrl } from "@/lib/discord";
 import { deps, env } from "@/lib/env";
 import { sweep } from "@/lib/raids";
@@ -35,7 +37,8 @@ export default async function GuildPage({ params }: { params: Promise<{ id: stri
     <>
       <div className="top">
         <div><Link href="/" className="small">← servers</Link><h1>{guild.name}</h1></div>
-        <div className="muted small">Server time: {nowZone.toFormat("ccc h:mm a")} {nowZone.offsetNameLong}</div>
+        <div className="muted small" style={{ textAlign: "right" }}>
+          Server time: {nowZone.toFormat("ccc h:mm a")} {zoneName(s.tz, Date.now())}<br /><TzReporter /></div>
       </div>
 
       {cannotSee && (
@@ -72,16 +75,22 @@ export default async function GuildPage({ params }: { params: Promise<{ id: stri
         <form action={saveSettings.bind(null, id)}>
           <label className="field"><span>Time zone</span>
             <select name="tz" defaultValue={s.tz}>{zones.map((z) => <option key={z}>{z}</option>)}</select>
-            <span className="hint">The Create raid form&apos;s days and times are in this zone, and its hints say so.
-              Everyone sees raid times in their own zone in Discord.</span></label>
+            <span className="hint">Server time. Everyone sees raid times in their own time zone in Discord; the Create raid
+              form uses each officer&apos;s own zone once they&apos;ve logged in here, and this one otherwise.</span></label>
 
-          <label className="field"><span>Start times in the form</span>
+          <label className="field"><span>Start times in the form <CheckAll name="times" /></span>
             <div className="grid">{TIMES.map((t) => (
               <label key={t}><input type="checkbox" name="times" value={t} defaultChecked={s.startTimes.includes(t)} /> {time12(t)}</label>
             ))}</div>
-            <span className="hint">Up to 25. Times are in the time zone above.</span></label>
+            <span className="hint">Up to 25, in server time (the time zone above). Officers who have logged in here
+              see them converted to their own time in the Discord form.</span></label>
+          <label className="field"><span>Pre-picked start time</span>
+            <select name="defaultTime" defaultValue={s.defaultTime}>
+              {s.startTimes.map((t) => <option key={t} value={t}>{time12(t)}</option>)}
+            </select>
+            <span className="hint">What the Start time dropdown starts on (save after changing the list above to see new times here).</span></label>
 
-          <label className="field"><span>&quot;Delete the raid&apos;s channels&quot; choices (hours after the start)</span>
+          <label className="field"><span>&quot;Delete the raid&apos;s channels&quot; choices (hours after the start) <CheckAll name="keep" /></span>
             <div className="grid">{[...new Set([...KEEP, ...s.keepChoices])].sort((a, b) => a - b).map((h) => (
               <label key={h}><input type="checkbox" name="keep" value={h} defaultChecked={s.keepChoices.includes(h)} /> {fmtHours(h)}h</label>
             ))}</div></label>
@@ -106,7 +115,7 @@ export default async function GuildPage({ params }: { params: Promise<{ id: stri
 
           <div className="row">
           </div>
-          <label className="field"><span>Who can create raids</span>
+          <label className="field"><span>Who can create raids <CheckAll name="roles" /></span>
             <div className="grid">{managerRoles.map((r) => (
               <label key={r.id}><input type="checkbox" name="roles" value={r.id} defaultChecked={s.officerRoles.includes(r.id)} /> {r.name}</label>
             ))}</div>

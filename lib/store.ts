@@ -22,6 +22,9 @@ export interface Store {
   signup(raidId: number, userId: string): Promise<Signup | null>;
   setSignup(raidId: number, s: Omit<Signup, "ts">, nowS: number): Promise<void>;
   panel(guildId: string): Promise<Panel | null>;
+  /** An officer's own time zone, remembered from their browser when they use the website. */
+  userTz(userId: string): Promise<string | null>;
+  setUserTz(userId: string, tz: string): Promise<void>;
   setPanel(guildId: string, p: Panel): Promise<void>;
 }
 
@@ -36,6 +39,7 @@ export const SCHEMA = [
      name TEXT NOT NULL DEFAULT '', role TEXT, cls TEXT, status TEXT NOT NULL, ts DOUBLE PRECISION NOT NULL,
      PRIMARY KEY(raid_id, user_id))`,
   `CREATE TABLE IF NOT EXISTS panels(guild_id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, message_id TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS user_tz(user_id TEXT PRIMARY KEY, tz TEXT NOT NULL)`,
 ];
 
 const COLS: Record<keyof RaidPatch, string> = {
@@ -123,6 +127,13 @@ export class PgStore implements Store {
     const rows = await this.q("SELECT channel_id, message_id FROM panels WHERE guild_id=$1", [guildId]);
     return rows[0] ? { channelId: String(rows[0].channel_id), messageId: String(rows[0].message_id) } : null;
   }
+  async userTz(userId: string) {
+    const rows = await this.q("SELECT tz FROM user_tz WHERE user_id=$1", [userId]);
+    return rows[0] ? String(rows[0].tz) : null;
+  }
+  async setUserTz(userId: string, tz: string) {
+    await this.q("INSERT INTO user_tz VALUES($1,$2) ON CONFLICT(user_id) DO UPDATE SET tz=excluded.tz", [userId, tz]);
+  }
   async setPanel(guildId: string, p: Panel) {
     await this.q(`INSERT INTO panels VALUES($1,$2,$3) ON CONFLICT(guild_id) DO UPDATE
                   SET channel_id=excluded.channel_id, message_id=excluded.message_id`, [guildId, p.channelId, p.messageId]);
@@ -173,5 +184,8 @@ export class MemStore implements Store {
     m.set(s.userId, { ...s, ts: prev && prev.status === s.status ? prev.ts : nowS });
   }
   async panel(g: string) { return this.panels.get(g) ?? null; }
+  tzs = new Map<string, string>();
+  async userTz(u: string) { return this.tzs.get(u) ?? null; }
+  async setUserTz(u: string, tz: string) { this.tzs.set(u, tz); }
   async setPanel(g: string, p: Panel) { this.panels.set(g, p); }
 }

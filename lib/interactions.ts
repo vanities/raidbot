@@ -39,18 +39,26 @@ export function formValues(components: unknown[] = []) {
   return out;
 }
 
-function readForm(i: Interaction, s: C.Settings, nowMs: number): R.RaidInput {
+function readForm(i: Interaction, tz: string, nowMs: number): R.RaidInput {
   const v = formValues(i.data?.components);
   const title = (v.title ?? "").trim().slice(0, 80);
   if (!title) throw new UserError("Give the raid a name.");
   const keepHours = Number(v.keep);
   if (!(keepHours >= 0.5 && keepHours <= 24)) throw new UserError("Pick how long to keep the channels.");
-  return { title, startTs: C.startFrom(v.day ?? "", v.time ?? "", s, nowMs), keepHours, note: (v.note ?? "").trim().slice(0, 400) };
+  return { title, startTs: C.startFrom(v.day ?? "", v.time ?? "", tz, nowMs), keepHours, note: (v.note ?? "").trim().slice(0, 400) };
 }
 
-const when = (ts: number, s: C.Settings) =>
-  `<t:${ts}:F> your time = **${new Date(ts * 1000).toLocaleString("en-US", { timeZone: s.tz, weekday: "short",
-    month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" })}** server time`;
+/** The officer's own time zone if they've used the website, else the server's. */
+async function formTz(d: R.Deps, uid: string, s: C.Settings) {
+  const own = await d.store.userTz(uid).catch(() => null);
+  return own && C.validTz(own) ? { tz: own, own: true } : { tz: s.tz, own: false };
+}
+
+const fmt = (ts: number, tz: string) => new Date(ts * 1000).toLocaleString("en-US", { timeZone: tz, weekday: "short",
+  month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
+/** The start shown every way, so a time-zone mix-up is obvious: Discord's own (each viewer's clock), and spelled out. */
+const when = (ts: number, s: C.Settings, tz: string) =>
+  `<t:${ts}:F> (shows in each person's own time)\n-# = **${fmt(ts, tz)}**${tz !== s.tz ? ` = ${fmt(ts, s.tz)} server time` : ""}`;
 
 export async function handle(i: Interaction, d: R.Deps): Promise<Result> {
   if (i.type === T.PING) return { body: { type: 1 } };
@@ -77,10 +85,11 @@ export async function handle(i: Interaction, d: R.Deps): Promise<Result> {
     if (i.type === T.MODAL) {
       if (cid === "rbm:new") {
         if (!isOfficer(i, s)) return { body: reply("Only officers can create raids.") };
-        const input = readForm(i, s, nowMs);
+        const { tz } = await formTz(d, i.member.user.id, s);
+        const input = readForm(i, tz, nowMs);
         return later({ type: 5, data: { flags: EPH } }, async () => {
           const r = await R.createRaid(d, guildId, i.member!.user.id, input);
-          return `✅ Created <#${r.chatId}>.\n**Starts:** ${when(r.startTs, s)}\n`
+          return `✅ Created <#${r.chatId}>.\n**Starts:** ${when(r.startTs, s, tz)}\n`
             + `Voice opens ${s.leadMin} min before and pings everyone signed up. Both channels are deleted <t:${C.endTs(r)}:F>.`;
         });
       }
@@ -88,17 +97,19 @@ export async function handle(i: Interaction, d: R.Deps): Promise<Result> {
       const r = m && await d.store.get(Number(m[1]));
       if (!r || r.state === "done") return { body: reply("This raid is over.") };
       if (!isOfficer(i, s, r.creatorId)) return { body: reply("Only officers (or whoever made the raid) can edit it.") };
-      const input = readForm(i, s, nowMs);
+      const { tz } = await formTz(d, i.member.user.id, s);
+      const input = readForm(i, tz, nowMs);
       return later({ type: 5, data: { flags: EPH } }, async () => {
         const f = await R.editRaid(d, r, input);
-        return `✅ Saved.\n**Starts:** ${when(f.startTs, s)}\nChannels are deleted <t:${C.endTs(f)}:F>.`;
+        return `✅ Saved.\n**Starts:** ${when(f.startTs, s, tz)}\nChannels are deleted <t:${C.endTs(f)}:F>.`;
       });
     }
 
     if (i.type !== T.COMPONENT || !cid.startsWith("rb:")) return { body: reply("I don't know that button.") };
     if (cid === "rb:new") {
       if (!isOfficer(i, s)) return { body: reply("Only officers can create raids.") };
-      return { body: { type: 9, data: R.raidModal(s, nowMs) } };
+      const { tz, own } = await formTz(d, i.member.user.id, s);
+      return { body: { type: 9, data: R.raidModal(s, nowMs, undefined, tz, own) } };
     }
     const [, idStr, action, arg] = cid.split(":");
     const r = await d.store.get(Number(idStr));
@@ -128,7 +139,10 @@ export async function handle(i: Interaction, d: R.Deps): Promise<Result> {
 
     if (!isOfficer(i, s, r.creatorId)) return { body: reply("Only officers (or whoever made the raid) can do that.") };
     if (action === "manage") return { body: reply("Officer options:", { components: R.manageComponents(r) }) };
-    if (action === "edit") return { body: { type: 9, data: R.raidModal(s, nowMs, r) } };
+    if (action === "edit") {
+      const { tz, own } = await formTz(d, uid, s);
+      return { body: { type: 9, data: R.raidModal(s, nowMs, r, tz, own) } };
+    }
     if (action === "opennow") {
       return later(update("🔊 Opening voice…"), async () =>
         (await R.openVoice(d, r.id)) ? "🔊 Voice is open and everyone signed up was pinged." : "Voice was already open.");

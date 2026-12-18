@@ -88,7 +88,9 @@ describe("creating a raid", () => {
     const form = await run(press("rb:new", member("2", MANAGE_EVENTS)));
     expect(form.type).toBe(9);
     const json = JSON.stringify(form.data);
-    expect(json).toContain("Central Standard Time - it's 3:00 PM Fri there now");
+    expect(json).toContain("Server time: Central Standard Time (CST) - it's 3:00 PM Fri");
+    expect(json).toContain("Log in to the website once");
+    expect(json).toContain('"label":"8:00 PM","default":true');
     expect(json).toContain('"label":"4 hours after the start","default":true');
     // limited to the raid-manager roles: Manage Events alone no longer works, the roles and admins do
     await store.saveSettings(G, C.normalize({ tz: TZ, officerRoles: ["777", "888"], allowManageEvents: false }));
@@ -110,7 +112,20 @@ describe("creating a raid", () => {
     expect(sched.jobs).toEqual([{ raidId: r.id, action: "open", at: r.startTs - 900, v: 0 },
                                 { raidId: r.id, action: "end", at: r.startTs + 3 * 3600, v: 0 }]);
     expect(discord.followups.at(-1)).toMatch(/Created <#\d+>/);
-    expect(discord.followups.at(-1)).toContain("Sat, Dec 19, 8:00 PM CST** server time");
+    expect(discord.followups.at(-1)).toContain("**Sat, Dec 19, 8:00 PM CST**");
+  });
+
+  it("an officer who logged in to the website picks in their own time zone", async () => {
+    await store.setUserTz("42", "America/New_York");
+    const form = JSON.stringify((await run(press("rb:new", member("42", MANAGE_EVENTS)))).data);
+    expect(form).toContain("Your time: Eastern Standard Time (EST) - it's 4:00 PM Fri");
+    expect(form).toContain('"label":"9:00 PM","description":"8:00 PM server time","default":true');
+    await run(submit("rbm:new", { title: "Hyjal", day: "2026-12-19", time: "21:00", keep: "4" }));   // 9pm Eastern
+    const r = (await store.active(G))[0];
+    expect(DateTime.fromSeconds(r.startTs).setZone(TZ).toFormat("ccc HH:mm")).toBe("Sat 20:00");    // = 8pm Central
+    expect(discord.followups.at(-1)).toContain("**Sat, Dec 19, 9:00 PM EST** = Sat, Dec 19, 8:00 PM CST server time");
+    // editing shows the raid's current time in their zone
+    expect(JSON.stringify((await run(press(`rb:${r.id}:edit`, member("42")))).data)).toContain('"value":"21:00","label":"9:00 PM","description":"8:00 PM server time","default":true');
   });
 
   it("refuses a time that already passed, and explains missing permissions", async () => {

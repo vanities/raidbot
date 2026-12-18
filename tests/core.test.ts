@@ -53,6 +53,7 @@ describe("the form", () => {
     const t = C.timeOptions(S, "17:15");
     expect(t.find((o) => o.default)).toMatchObject({ value: "17:15", label: "5:15 PM" });
     expect(C.timeOptions(S)[0]).toEqual({ value: "18:00", label: "6:00 PM" });
+    expect(C.timeOptions(S).find((o) => o.default)?.value).toBe("20:00");      // pre-picked start time
   });
 
   it("hours dropdown", () => {
@@ -62,22 +63,34 @@ describe("the form", () => {
     expect(C.keepOptions(S, 8).find((o) => o.default)?.value).toBe("8");
   });
 
+  it("shows an officer the server's start times in their own time zone", () => {
+    const ny = C.timeOptions(S, undefined, "America/New_York", NOW);
+    expect(ny[0]).toEqual({ value: "19:00", label: "7:00 PM", description: "6:00 PM server time" });
+    expect(ny.find((o) => o.default)?.value).toBe("21:00");                  // 8pm server = 9pm Eastern
+    expect(C.dayOptions(S, DateTime.fromISO("2026-12-19T04:30:00Z").toMillis(), undefined, "America/New_York")[0].value)
+      .toBe("2026-12-18");                                                   // 11:30pm Eastern is still the 18th there
+    expect(C.normalize({ startTimes: ["19:00", "21:00"], defaultTime: "20:00" }).defaultTime).toBe("21:00");   // removed from the list -> the middle one
+    expect(C.normalize({ defaultTime: "21:30" }).defaultTime).toBe("21:30");
+  });
+
   it("says what time zone and what time it is there", () => {
-    expect(C.zoneHint(S, NOW)).toBe("Central Standard Time - it's 3:00 PM Fri there now");
+    expect(C.zoneHint(TZ, NOW)).toBe("Central Standard Time (CST) - it's 3:00 PM Fri");
+    expect(C.zoneName("America/New_York", NOW)).toBe("Eastern Standard Time (EST)");
+    expect(C.zoneName("Asia/Kolkata", NOW)).toBe("India Standard Time");   // no "(GMT+5:30)" noise
   });
 
   it("turns day + time into a start, in the server's zone", () => {
-    const ts = C.startFrom("2026-12-19", "20:00", S, NOW);
+    const ts = C.startFrom("2026-12-19", "20:00", TZ, NOW);
     expect(DateTime.fromSeconds(ts).setZone(TZ).toFormat("yyyy-LL-dd HH:mm")).toBe("2026-12-19 20:00");
     expect(DateTime.fromSeconds(ts).toUTC().hour).toBe(2);       // 8pm Central = 2am UTC
-    expect(() => C.startFrom("2026-12-18", "14:00", S, NOW)).toThrow(/already passed/);
-    expect(() => C.startFrom("", "20:00", S, NOW)).toThrow(C.UserError);
-    expect(() => C.startFrom("2026-12-19", "25:00", S, NOW)).toThrow(C.UserError);
+    expect(() => C.startFrom("2026-12-18", "14:00", TZ, NOW)).toThrow(/already passed/);
+    expect(() => C.startFrom("", "20:00", TZ, NOW)).toThrow(C.UserError);
+    expect(() => C.startFrom("2026-12-19", "25:00", TZ, NOW)).toThrow(C.UserError);
     // across a DST change the wall-clock time stays 8pm
     const march = DateTime.fromISO("2027-03-10T12:00", { zone: TZ }).toMillis();
-    const after = C.startFrom("2027-03-15", "20:00", S, march);
+    const after = C.startFrom("2027-03-15", "20:00", TZ, march);
     expect(DateTime.fromSeconds(after).setZone(TZ).hour).toBe(20);
-    expect(C.localParts(after, S)).toEqual({ day: "2027-03-15", time: "20:00" });
+    expect(C.localParts(after, TZ)).toEqual({ day: "2027-03-15", time: "20:00" });
   });
 });
 

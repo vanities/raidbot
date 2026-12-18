@@ -18,7 +18,8 @@ export type Settings = {
   leadMin: number;         // voice opens and sign-ups get pinged this long before the start
   keepChoices: number[];   // "delete the raid's channels N hours after the start" dropdown
   keepHours: number;       // which of those is pre-picked
-  startTimes: string[];    // the form's start-time dropdown, "HH:MM" 24h
+  startTimes: string[];    // the form's start-time dropdown, "HH:MM" 24h, server time
+  defaultTime: string;     // which of those is pre-picked
   daysAhead: number;       // the form's day dropdown: today + this many days - 1
   defaultSize: number | null;  // raid size; sign-ups past it go to the bench (null = no cap)
   officerRoles: string[];  // role ids that may create and manage raids (Admin / Manage Server always can)
@@ -27,11 +28,12 @@ export type Settings = {
 };
 
 export const DEFAULTS: Settings = {
-  tz: "America/New_York",
+  tz: "America/Chicago",      // WoW Forever server time
   leadMin: 15,
   keepChoices: [2, 3, 4, 5, 6, 12],
   keepHours: 4,
   startTimes: ["18:00", "18:30", "19:00", "19:30", "20:00", "20:30", "21:00", "21:30", "22:00", "22:30", "23:00"],
+  defaultTime: "20:00",
   daysAhead: 14,
   defaultSize: null,
   officerRoles: [],
@@ -62,6 +64,9 @@ export function normalize(raw: Partial<Record<keyof Settings | "officerRole", un
     const t = [...new Set(r.startTimes.map(clock).filter((x): x is string => !!x))].sort().slice(0, 25);
     if (t.length) s.startTimes = t;
   }
+  const dflt = clock(r.defaultTime);
+  s.defaultTime = dflt && s.startTimes.includes(dflt) ? dflt
+    : s.startTimes.includes(DEFAULTS.defaultTime) ? DEFAULTS.defaultTime : s.startTimes[Math.floor(s.startTimes.length / 2)];
   const days = num(r.daysAhead);
   if (Number.isInteger(days) && days >= 1 && days <= 25) s.daysAhead = days;
   const size = num(r.defaultSize);
@@ -95,14 +100,24 @@ export type Option = { value: string; label: string; description?: string; defau
 export const fmtHours = (h: number) => String(Number(h.toFixed(2)));
 export const time12 = (hhmm: string) => DateTime.fromFormat(hhmm, "HH:mm").toFormat("h:mm a");
 
-/** Long zone name + the time it is there now, for the form hints ("Central Standard Time - it's 3:42 PM there now"). */
-export function zoneHint(s: Settings, nowMs: number) {
-  const now = DateTime.fromMillis(nowMs).setZone(s.tz);
-  return `${now.offsetNameLong ?? s.tz} - it's ${now.toFormat("h:mm a ccc")} there now`;
+// The form is shown in a time zone `tz`: the officer's own when we know it (they logged in to the website once),
+// otherwise the server's. Start-time choices are set on the website in server time and converted for display.
+
+/** "Central Standard Time (CST)" - the long name plus the short one people actually say. */
+export function zoneName(tz: string, nowMs: number) {
+  const d = DateTime.fromMillis(nowMs).setZone(tz);
+  const long = d.offsetNameLong ?? tz;
+  const short = d.offsetNameShort;
+  return short && !/^(GMT|UTC)[+-]/.test(short) && short !== long ? `${long} (${short})` : long;
 }
 
-export function dayOptions(s: Settings, nowMs: number, pick?: string): Option[] {
-  const today = DateTime.fromMillis(nowMs).setZone(s.tz).startOf("day");
+/** Zone name + the time it is there now, for the form hints ("Central Standard Time (CST) - it's 3:42 PM Fri"). */
+export function zoneHint(tz: string, nowMs: number) {
+  return `${zoneName(tz, nowMs)} - it's ${DateTime.fromMillis(nowMs).setZone(tz).toFormat("h:mm a ccc")}`;
+}
+
+export function dayOptions(s: Settings, nowMs: number, pick?: string, tz = s.tz): Option[] {
+  const today = DateTime.fromMillis(nowMs).setZone(tz).startOf("day");
   const out: Option[] = [];
   for (let i = 0; i < s.daysAhead; i++) {
     const d = today.plus({ days: i });
@@ -110,15 +125,27 @@ export function dayOptions(s: Settings, nowMs: number, pick?: string): Option[] 
                description: i === 0 ? "today" : i === 1 ? "tomorrow" : undefined });
   }
   if (pick && !out.some((o) => o.value === pick)) {   // editing a raid whose day is outside the list
-    const d = DateTime.fromISO(pick, { zone: s.tz });
+    const d = DateTime.fromISO(pick, { zone: tz });
     if (d.isValid) out.unshift({ value: pick, label: d.toFormat("ccc LLL d"), description: "current" });
   }
   return mark(out.slice(0, 25), pick ?? out[0]?.value);
 }
 
-export function timeOptions(s: Settings, pick?: string): Option[] {
-  const times = [...new Set([...s.startTimes, ...(pick ? [pick] : [])])].sort().slice(0, 25);
-  return mark(times.map((t) => ({ value: t, label: time12(t) })), pick);
+/** A server-time "HH:MM" as the same moment in `tz` (on today's date, which is what matters for DST). */
+export function convertClock(hhmm: string, s: Settings, tz: string, nowMs: number) {
+  if (tz === s.tz) return hhmm;
+  const day = DateTime.fromMillis(nowMs).setZone(s.tz).toISODate();
+  return DateTime.fromISO(`${day}T${hhmm}`, { zone: s.tz }).setZone(tz).toFormat("HH:mm");
+}
+
+/** Start-time choices in `tz`, in the order of the server's list. `pick` is already in `tz`. */
+export function timeOptions(s: Settings, pick?: string, tz = s.tz, nowMs = Date.now()): Option[] {
+  const opts: Option[] = s.startTimes.map((t) => {
+    const local = convertClock(t, s, tz, nowMs);
+    return { value: local, label: time12(local), ...(tz !== s.tz ? { description: `${time12(t)} server time` } : {}) };
+  });
+  if (pick && !opts.some((o) => o.value === pick)) opts.push({ value: pick, label: time12(pick), description: "current" });
+  return mark(opts.slice(0, 25), pick ?? convertClock(s.defaultTime, s, tz, nowMs));
 }
 
 export function keepOptions(s: Settings, pick?: number): Option[] {
@@ -129,17 +156,17 @@ export function keepOptions(s: Settings, pick?: number): Option[] {
 
 const mark = (opts: Option[], pick?: string) => opts.map((o) => (o.value === pick ? { ...o, default: true } : o));
 
-/** The day + time picked in the form -> unix seconds, read in the server's zone. Throws a message for people. */
-export function startFrom(day: string, time: string, s: Settings, nowMs: number): number {
-  const dt = DateTime.fromISO(`${day}T${time}`, { zone: s.tz });
+/** The day + time picked in the form -> unix seconds, read in `tz`. Throws a message for people. */
+export function startFrom(day: string, time: string, tz: string, nowMs: number): number {
+  const dt = DateTime.fromISO(`${day}T${time}`, { zone: tz });
   if (!dt.isValid || !/^\d{4}-\d{2}-\d{2}$/.test(day) || !clock(time)) throw new UserError("Pick a day and a time.");
   const ts = Math.floor(dt.toSeconds());
   if (ts * 1000 <= nowMs) throw new UserError(`<t:${ts}:F> has already passed - pick a later day or time.`);
   return ts;
 }
 
-export const localParts = (ts: number, s: Settings) => {
-  const d = DateTime.fromSeconds(ts).setZone(s.tz);
+export const localParts = (ts: number, tz: string) => {
+  const d = DateTime.fromSeconds(ts).setZone(tz);
   return { day: d.toISODate()!, time: d.toFormat("HH:mm") };
 };
 
