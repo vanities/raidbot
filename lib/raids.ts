@@ -127,7 +127,7 @@ export async function editRaid(d: Deps, r: Raid, input: RaidInput & { size?: num
   await refreshSignup(d, r.id);
   await refreshPanel(d, r.guildId);
   if (timeChanged && fresh.chatId) {
-    await d.discord.send(fresh.chatId, { content: `⏰ **Time changed:** now <t:${fresh.startTs}:F> (<t:${fresh.startTs}:R>).` })
+    await d.discord.send(fresh.chatId, { content: `⏰ **Time changed:** now ${C.showTime(fresh.startTs, s)}` })
       .catch(() => undefined);
   }
   return fresh;
@@ -144,7 +144,8 @@ export async function openVoice(d: Deps, raidId: number) {
     await refreshSignup(d, raidId);
     await refreshPanel(d, r.guildId);
     if (r.chatId) {
-      const prefix = `🔊 **${r.title}** starts <t:${r.startTs}:R> - voice is open: <#${voice.id}>\n`;
+      const prefix = `🔊 **${r.title}** starts <t:${r.startTs}:t> (<t:${r.startTs}:R>, server ${C.serverClock(r.startTs, s)
+        .replace(/^.*, /, "")}) - voice is open: <#${voice.id}>\n`;
       for (const content of C.chunks(prefix, C.pingIds(r))) await d.discord.send(r.chatId, { content });
     }
   } catch (e) {
@@ -178,7 +179,7 @@ export function panelEmbed(raids: Raid[], s: Settings, nowMs: number) {
     title: "📅 Raid planner", color: 0x5865f2,
     description: "Click **Create raid**, pick the day, time and how long to keep the channels. The bot makes a "
       + "channel with the sign-up in it, opens a voice channel and pings everyone signed up "
-      + `${s.leadMin} min before the start, and deletes both channels when the time's up.\n\n${C.panelText(raids)}`,
+      + `${s.leadMin} min before the start, and deletes both channels when the time's up.\n\n${C.panelText(raids, s)}`,
     footer: { text: `Server time is ${C.zoneName(s.tz, nowMs)}. Raid times above show in your own time zone.` },
   };
 }

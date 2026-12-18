@@ -58,7 +58,8 @@ const fmt = (ts: number, tz: string) => new Date(ts * 1000).toLocaleString("en-U
   month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
 /** The start shown every way, so a time-zone mix-up is obvious: Discord's own (each viewer's clock), and spelled out. */
 const when = (ts: number, s: C.Settings, tz: string) =>
-  `<t:${ts}:F> (shows in each person's own time)\n-# = **${fmt(ts, tz)}**${tz !== s.tz ? ` = ${fmt(ts, s.tz)} server time` : ""}`;
+  `${C.showTime(ts, s)}\n-# You picked **${fmt(ts, tz)}**${tz !== s.tz ? ` (your time zone)` : ""}. `
+  + "Everyone sees the time above in their own time zone."
 
 export async function handle(i: Interaction, d: R.Deps): Promise<Result> {
   if (i.type === T.PING) return { body: { type: 1 } };

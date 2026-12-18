@@ -112,7 +112,9 @@ describe("creating a raid", () => {
     expect(sched.jobs).toEqual([{ raidId: r.id, action: "open", at: r.startTs - 900, v: 0 },
                                 { raidId: r.id, action: "end", at: r.startTs + 3 * 3600, v: 0 }]);
     expect(discord.followups.at(-1)).toMatch(/Created <#\d+>/);
-    expect(discord.followups.at(-1)).toContain("**Sat, Dec 19, 8:00 PM CST**");
+    expect(discord.followups.at(-1)).toContain("(<t:");
+    expect(discord.followups.at(-1)).toContain("· Server: Sat Dec 19, 8:00 PM CST");
+    expect(discord.followups.at(-1)).toContain("You picked **Sat, Dec 19, 8:00 PM CST**.");
   });
 
   it("an officer who logged in to the website picks in their own time zone", async () => {
@@ -123,7 +125,8 @@ describe("creating a raid", () => {
     await run(submit("rbm:new", { title: "Hyjal", day: "2026-12-19", time: "21:00", keep: "4" }));   // 9pm Eastern
     const r = (await store.active(G))[0];
     expect(DateTime.fromSeconds(r.startTs).setZone(TZ).toFormat("ccc HH:mm")).toBe("Sat 20:00");    // = 8pm Central
-    expect(discord.followups.at(-1)).toContain("**Sat, Dec 19, 9:00 PM EST** = Sat, Dec 19, 8:00 PM CST server time");
+    expect(discord.followups.at(-1)).toContain("Server: Sat Dec 19, 8:00 PM CST");
+    expect(discord.followups.at(-1)).toContain("You picked **Sat, Dec 19, 9:00 PM EST** (your time zone)");
     // editing shows the raid's current time in their zone
     expect(JSON.stringify((await run(press(`rb:${r.id}:edit`, member("42")))).data)).toContain('"value":"21:00","label":"9:00 PM","description":"8:00 PM server time","default":true');
   });
@@ -172,6 +175,7 @@ describe("the timer", () => {
     expect(live.state).toBe("live");
     const ping = discord.sent(r.chatId!).map((m) => m.content).find((c) => String(c).includes("voice is open"));
     expect(ping).toContain("<@1>");
+    expect(ping).toMatch(/starts <t:\d+:t> \(<t:\d+:R>, server 8:00 PM CST\)/);
     expect(ping).not.toContain("<@2>");                          // absent isn't pinged
     now = endJob.at;
     expect(await R.runJob(d, endJob)).toBe("ended");

@@ -172,6 +172,17 @@ export const localParts = (ts: number, tz: string) => {
 
 export class UserError extends Error {}
 
+// ---------------------------------------------------------------- showing a time to everyone
+// <t:…:F> and <t:…:R> are Discord timestamps: each person sees them in their own time zone, with a live countdown.
+
+/** "Sat Dec 19, 8:00 PM CST" - the time in the server's zone, spelled out. */
+export const serverClock = (ts: number, s: Settings) =>
+  DateTime.fromSeconds(ts).setZone(s.tz).toFormat("ccc LLL d, h:mm a ZZZZ");
+
+/** "<your time> (in 3 hours) · Server: Sat Dec 19, 8:00 PM CST" */
+export const showTime = (ts: number, s: Settings) =>
+  `<t:${ts}:F> (<t:${ts}:R>) · Server: ${serverClock(ts, s)}`;
+
 // ---------------------------------------------------------------- raids and the sign-up post
 
 export type Status = "in" | "tentative" | "absent";
@@ -215,7 +226,7 @@ export function signupEmbed(r: Raid, s: Settings) {
   const g = split(r.signups, r.size);
   const n = g.tank.length + g.heal.length + g.dps.length;
   const desc = [
-    `**When:** <t:${r.startTs}:F> (<t:${r.startTs}:R>)`,
+    `**When:** ${showTime(r.startTs, s)}`,
     r.size ? `**Signed up:** ${n}/${r.size}` : `**Signed up:** ${n}`,
     (Object.keys(ROLES) as Role[]).map((k) => `${ROLE_ICON[k]} ${g[k].length}`).join(" · "),
   ];
@@ -255,9 +266,9 @@ export function channelName(title: string, startTs: number, s: Settings) {
   return `${base}-${d.toFormat("LLL").toLowerCase()}-${d.day}`;
 }
 
-export function panelText(raids: Raid[]) {
+export function panelText(raids: Raid[], s: Settings) {
   const lines = raids.filter((r) => r.chatId && r.state !== "done")
-    .map((r) => `• <#${r.chatId}> <t:${r.startTs}:F> (<t:${r.startTs}:R>)${r.state === "live" ? " 🔊 live" : ""}`);
+    .map((r) => `• <#${r.chatId}> ${showTime(r.startTs, s)}${r.state === "live" ? " 🔊 live" : ""}`);
   return lines.length ? `**Upcoming raids**\n${lines.join("\n")}` : "No raids planned yet.";
 }
 

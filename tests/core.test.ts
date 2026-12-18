@@ -113,7 +113,7 @@ describe("roster", () => {
   it("renders the sign-up post", () => {
     const e = C.signupEmbed(raid({ size: 1, note: "Bring fire resist",
       signups: [su("1", "dps", "Mage", "in", 1), su("2", "dps", "Rogue", "in", 2), su("3", "heal", "Priest", "tentative", 3)] }), S);
-    expect(e.description).toContain("<t:1000000:F>");
+    expect(e.description).toContain("**When:** <t:1000000:F> (<t:1000000:R>) · Server: Mon Jan 12, 7:46 AM CST");
     expect(e.description).toContain("**Signed up:** 1/1");
     expect(e.description).toContain("Bring fire resist");
     expect(e.description).toContain(`deleted <t:${1_000_000 + 4 * 3600}:R>`);
@@ -148,8 +148,8 @@ describe("roster", () => {
     const ts = DateTime.fromISO("2026-12-20T20:00", { zone: TZ }).toSeconds();
     expect(C.channelName("Hyjal Summit!!", ts, S)).toBe("hyjal-summit-dec-20");
     expect(C.channelName("🔥🔥", ts, S)).toBe("raid-dec-20");
-    expect(C.panelText([])).toBe("No raids planned yet.");
-    expect(C.panelText([raid({ state: "live" })])).toContain("<#5>");
+    expect(C.panelText([], S)).toBe("No raids planned yet.");
+    expect(C.panelText([raid({ state: "live" })], S)).toContain("<#5> <t:1000000:F> (<t:1000000:R>) · Server: ");
   });
 });
 
