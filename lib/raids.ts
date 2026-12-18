@@ -23,10 +23,26 @@ export const signupComponents = (id: number) => [
   row(btn(`rb:${id}:manage`, "Officers", 2, "⚙️")),
 ];
 
-export const classSelect = (id: number, role: C.Role, current: string | null) => [row({
-  type: 3, custom_id: `rb:${id}:cls:${role}`, placeholder: "Pick your class",
-  options: C.CLASSES[role].map((c) => ({ label: c, value: c, default: c === current })),
+export const specSelect = (id: number, role: C.Role, current: string | null, icons: C.Icons) => [row({
+  type: 3, custom_id: `rb:${id}:cls:${role}`, placeholder: "Pick your spec",
+  options: C.specsFor(role).map((sp) => {
+    const eid = icons[C.emojiName(sp)];
+    return { label: sp.label, value: sp.label, default: sp.label === current,
+             ...(eid ? { emoji: { id: eid, name: C.emojiName(sp) } } : {}) };
+  }),
 })];
+
+// The bot's spec emojis, looked up once per 10 minutes per server instance. A missing list just means no icons.
+let iconCache: { at: number; icons: C.Icons } | null = null;
+export async function icons(d: Deps): Promise<C.Icons> {
+  const now = Date.now();
+  if (iconCache && now - iconCache.at < 600_000) return iconCache.icons;
+  const list = await d.discord.appEmojis?.().catch(() => null);
+  const out = Object.fromEntries((list ?? []).filter((e) => e.name.startsWith("rb_")).map((e) => [e.name, e.id]));
+  if (list) iconCache = { at: now, icons: out };
+  return out;
+}
+export const resetIconCache = () => { iconCache = null; };
 
 export const manageComponents = (r: Raid) => [row(
   btn(`rb:${r.id}:edit`, "Edit", 2, "✏️"),
@@ -101,7 +117,7 @@ export async function createRaid(d: Deps, guildId: string, creatorId: string, in
     chatId = chan.id;
     await d.store.update(id, { chatId });
     const r = (await d.store.get(id))!;
-    const msg = await d.discord.send(chatId, { embeds: [C.signupEmbed(r, s)], components: signupComponents(id) });
+    const msg = await d.discord.send(chatId, { embeds: [C.signupEmbed(r, s, await icons(d))], components: signupComponents(id) });
     await d.store.update(id, { messageId: msg.id });
     await d.discord.pin(chatId, msg.id).catch(() => undefined);   // nice to have, not required
     await bookJobs(d, r, s);
@@ -177,7 +193,7 @@ export async function refreshSignup(d: Deps, raidId: number) {
   const r = await d.store.get(raidId);
   if (!r?.chatId || !r.messageId || r.state === "done") return;
   const s = await d.store.settings(r.guildId);
-  await d.discord.edit(r.chatId, r.messageId, { embeds: [C.signupEmbed(r, s)] }).catch((e) => { if (!gone(e)) throw e; });
+  await d.discord.edit(r.chatId, r.messageId, { embeds: [C.signupEmbed(r, s, await icons(d))] }).catch((e) => { if (!gone(e)) throw e; });
 }
 
 // ---------------------------------------------------------------- the panel

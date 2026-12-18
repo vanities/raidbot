@@ -10,7 +10,8 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "env:push": "node scripts/env-push.mjs",
-    "deploy": "vercel deploy --prod --yes"
+    "deploy": "vercel deploy --prod --yes",
+    "emojis": "node scripts/emojis.mjs"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2",

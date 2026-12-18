@@ -38,6 +38,17 @@ describe("settings", () => {
   });
 });
 
+describe("specs", () => {
+  it("has every spec once, in Discord's limits", () => {
+    expect(new Set(C.SPECS.map((x) => x.key)).size).toBe(C.SPECS.length);
+    expect(new Set(C.SPECS.map((x) => x.label)).size).toBe(C.SPECS.length);
+    for (const r of ["tank", "heal", "dps"] as C.Role[]) expect(C.specsFor(r).length).toBeLessThanOrEqual(25);
+    for (const x of C.SPECS) expect(C.emojiName(x)).toMatch(/^[a-z0-9_]{2,32}$/);
+    expect(C.specIcon("Shadow Priest", {})).toBe("");
+    expect(C.specIcon("Priest", { rb_shadow_priest: "1" })).toBe("");          // older sign-ups stored only the class
+  });
+});
+
 describe("the form", () => {
   it("offers the next days in the officer's zone, today only while times are left", () => {
     const days = C.dayOptions(S, NOW, TZ);                   // Fri 3pm Central
@@ -128,6 +139,9 @@ describe("roster", () => {
     expect(e.description).toContain(`deleted <t:${1_000_000 + 4 * 3600}:R>`);
     const f = Object.fromEntries(e.fields.map((x) => [x.name, x.value]));
     expect(f["⚔️ DPS (1)"]).toBe("<@1> Mage");
+    // a spec with an uploaded icon shows it first
+    const withIcon = C.signupEmbed(raid({ signups: [su("1", "dps", "Shadow Priest", "in", 1)] }), S, { rb_shadow_priest: "55" });
+    expect(withIcon.fields.find((x) => x.name === "⚔️ DPS (1)")?.value).toBe("<:rb_shadow_priest:55> <@1> Shadow Priest");
     expect(f["Bench (1)"]).toBe("<@2> ⚔️ Rogue");
     expect(f["❔ Tentative (1)"]).toBe("<@3> 💚 Priest");
     expect(f["🛡️ Tank (0)"]).toBe("-");

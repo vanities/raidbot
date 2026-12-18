@@ -121,15 +121,16 @@ export async function handle(i: Interaction, d: R.Deps): Promise<Result> {
     const prev = await d.store.signup(r.id, uid);
 
     if (C.isRole(action)) {
-      const cls = prev?.cls && C.CLASSES[action].includes(prev.cls) ? prev.cls : null;
-      return { body: reply(`${C.ROLE_ICON[action]} **${C.ROLES[action]}** for **${r.title}** - which class?`,
-                           { components: R.classSelect(r.id, action, cls) }) };
+      const cls = C.specsFor(action).some((sp) => sp.label === prev?.cls) ? prev!.cls : null;
+      return { body: reply(`${C.ROLE_ICON[action]} **${C.ROLES[action]}** for **${r.title}** - which spec?`,
+                           { components: R.specSelect(r.id, action, cls, await R.icons(d)) }) };
     }
     if (action === "cls") {
       const cls = i.data?.values?.[0] ?? "";
-      if (!C.isRole(arg) || !C.CLASSES[arg].includes(cls)) return { body: reply("Pick a class from the list.") };
+      if (!C.isRole(arg) || !C.specsFor(arg).some((sp) => sp.label === cls)) return { body: reply("Pick a spec from the list.") };
       await d.store.setSignup(r.id, { userId: uid, name: name(i), role: arg, cls, status: "in" }, d.nowS());
-      return { body: update(`✅ You're signed up for **${r.title}** as **${cls}** (${C.ROLES[arg]}).`),
+      const ic = C.specIcon(cls, await R.icons(d));
+      return { body: update(`✅ You're signed up for **${r.title}** as ${ic ? ic + " " : ""}**${cls}** (${C.ROLES[arg]}).`),
                after: () => R.refreshSignup(d, r.id) };
     }
     if (action === "tent" || action === "absent") {

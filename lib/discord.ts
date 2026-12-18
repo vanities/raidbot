@@ -58,6 +58,9 @@ export class Discord {
   createChannel = (guildId: string, body: { name: string; type: 0 | 2 | 4; parent_id?: string; topic?: string }) =>
     this.call<Channel>("POST", `/guilds/${guildId}/channels`, body);
   deleteChannel = (id: string) => this.call("DELETE", `/channels/${id}`);
+  /** The bot's own (application) emojis: usable in every server it's in. */
+  appEmojis = async () =>
+    (await this.call<{ items: { id: string; name: string }[] }>("GET", `/applications/${this.appId}/emojis`)).items;
   renameChannel = (id: string, name: string) => this.call<Channel>("PATCH", `/channels/${id}`, { name });
   send = (channelId: string, body: object) =>
     this.call<Message>("POST", `/channels/${channelId}/messages`,

@@ -4,7 +4,7 @@ import CheckAll from "@/components/CheckAll";
 import RaidNote from "@/components/RaidNote";
 import LocalTime from "@/components/LocalTime";
 import TzReporter from "@/components/TzReporter";
-import { CLASSES, endTs, zoneName, fmtHours, ROLE_ICON, ROLES, split, time12, type Raid, type Role, type Settings } from "@/lib/core";
+import { endTs, zoneName, fmtHours, ROLE_ICON, ROLES, split, time12, type Raid, type Role, type Settings } from "@/lib/core";
 import { inviteUrl } from "@/lib/discord";
 import { deps, env } from "@/lib/env";
 import { sweep } from "@/lib/raids";
@@ -183,7 +183,7 @@ function Roster({ r, label }: { r: Raid; label: string }) {
   return (
     <details><summary>{label}</summary>
       {groups.filter(([, list]) => list.length).map(([name, list]) => (
-        <div key={name} className="small"><b>{name}</b>: {list.map((x) => `${x.name}${x.cls && CLASSES ? ` (${x.cls})` : ""}`).join(", ")}</div>
+        <div key={name} className="small"><b>{name}</b>: {list.map((x) => `${x.name}${x.cls ? ` (${x.cls})` : ""}`).join(", ")}</div>
       ))}
     </details>
   );

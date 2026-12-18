@@ -4,11 +4,50 @@ import { DateTime } from "luxon";
 export type Role = "tank" | "heal" | "dps";
 export const ROLES: Record<Role, string> = { tank: "Tank", heal: "Healer", dps: "DPS" };
 export const ROLE_ICON: Record<Role, string> = { tank: "🛡️", heal: "💚", dps: "⚔️" };
-export const CLASSES: Record<Role, string[]> = {
-  tank: ["Warrior", "Druid", "Paladin"],
-  heal: ["Priest", "Druid", "Paladin", "Shaman"],
-  dps: ["Warrior", "Rogue", "Hunter", "Mage", "Warlock", "Priest", "Druid", "Paladin", "Shaman"],
-};
+/** Specs people sign up as. `key` names the bot's emoji (rb_<key>, uploaded by `npm run emojis` from `icon`). */
+export type Spec = { key: string; label: string; role: Role; icon: string };
+const spec = (role: Role, key: string, label: string, icon: string): Spec => ({ key, label, role, icon });
+export const SPECS: Spec[] = [
+  spec("tank", "prot_warrior", "Protection Warrior", "ability_warrior_defensivestance"),
+  spec("tank", "bear_druid", "Feral (Bear) Druid", "ability_racial_bearform"),
+  spec("tank", "prot_paladin", "Protection Paladin", "spell_holy_devotionaura"),
+  spec("heal", "holy_priest", "Holy Priest", "spell_holy_guardianspirit"),
+  spec("heal", "disc_priest", "Discipline Priest", "spell_holy_powerwordshield"),
+  spec("heal", "resto_druid", "Restoration Druid", "spell_nature_healingtouch"),
+  spec("heal", "holy_paladin", "Holy Paladin", "spell_holy_holybolt"),
+  spec("heal", "resto_shaman", "Restoration Shaman", "spell_nature_magicimmunity"),
+  spec("dps", "arms_warrior", "Arms Warrior", "ability_warrior_savageblow"),
+  spec("dps", "fury_warrior", "Fury Warrior", "ability_warrior_innerrage"),
+  spec("dps", "assa_rogue", "Assassination Rogue", "ability_rogue_eviscerate"),
+  spec("dps", "combat_rogue", "Combat Rogue", "ability_backstab"),
+  spec("dps", "sub_rogue", "Subtlety Rogue", "ability_stealth"),
+  spec("dps", "bm_hunter", "Beast Mastery Hunter", "ability_hunter_beasttaming"),
+  spec("dps", "mm_hunter", "Marksmanship Hunter", "ability_marksmanship"),
+  spec("dps", "surv_hunter", "Survival Hunter", "ability_hunter_swiftstrike"),
+  spec("dps", "arcane_mage", "Arcane Mage", "spell_holy_magicalsentry"),
+  spec("dps", "fire_mage", "Fire Mage", "spell_fire_firebolt02"),
+  spec("dps", "frost_mage", "Frost Mage", "spell_frost_frostbolt02"),
+  spec("dps", "aff_lock", "Affliction Warlock", "spell_shadow_deathcoil"),
+  spec("dps", "demo_lock", "Demonology Warlock", "spell_shadow_metamorphosis"),
+  spec("dps", "destro_lock", "Destruction Warlock", "spell_shadow_rainoffire"),
+  spec("dps", "shadow_priest", "Shadow Priest", "spell_shadow_shadowwordpain"),
+  spec("dps", "cat_druid", "Feral (Cat) Druid", "ability_druid_catform"),
+  spec("dps", "balance_druid", "Balance Druid", "spell_nature_starfall"),
+  spec("dps", "ret_paladin", "Retribution Paladin", "spell_holy_auraoflight"),
+  spec("dps", "ele_shaman", "Elemental Shaman", "spell_nature_lightning"),
+  spec("dps", "enh_shaman", "Enhancement Shaman", "spell_nature_lightningshield"),
+];
+export const specsFor = (role: Role) => SPECS.filter((s) => s.role === role);
+export const specByLabel = (label: string | null) => SPECS.find((s) => s.label === label);
+/** The bot's uploaded emojis, name -> id ("rb_shadow_priest" -> "123..."); empty if none uploaded. */
+export type Icons = Record<string, string>;
+export const emojiName = (s: Spec) => `rb_${s.key}`;
+/** "<:rb_shadow_priest:123>" for a signed-up spec, "" if there's no icon (older sign-ups stored just a class). */
+export function specIcon(label: string | null, icons: Icons) {
+  const s = specByLabel(label);
+  const id = s && icons[emojiName(s)];
+  return id ? `<:${emojiName(s)}:${id}>` : "";
+}
 export const isRole = (r: unknown): r is Role => typeof r === "string" && r in ROLES;
 
 // ---------------------------------------------------------------- settings (per Discord server, edited on the website)
@@ -232,8 +271,8 @@ export function split(signups: Signup[], size: number | null) {
   };
 }
 
-const line = (s: Signup, withRole = false) =>
-  `<@${s.userId}>` + [withRole && s.role ? ROLE_ICON[s.role] : "", s.cls ?? ""].filter(Boolean).map((x) => " " + x).join("");
+const line = (s: Signup, icons: Icons, withRole = false) =>
+  [specIcon(s.cls, icons), `<@${s.userId}>`, withRole && s.role ? ROLE_ICON[s.role] : "", s.cls ?? ""].filter(Boolean).join(" ");
 
 /** Embed field values max out at 1024 characters: spill into "(cont.)" fields. */
 export function fieldsFor(name: string, lines: string[]) {
@@ -247,7 +286,7 @@ export function fieldsFor(name: string, lines: string[]) {
   return out;
 }
 
-export function signupEmbed(r: Raid, s: Settings) {
+export function signupEmbed(r: Raid, s: Settings, icons: Icons = {}) {
   const g = split(r.signups, r.size);
   const n = g.tank.length + g.heal.length + g.dps.length;
   const desc = [
@@ -261,9 +300,9 @@ export function signupEmbed(r: Raid, s: Settings) {
   else desc.push(`-# Voice opens ${s.leadMin} min before the start and pings everyone signed up.`);
   desc.push(`-# This channel and the voice channel are deleted <t:${endTs(r)}:R>.`);
   let fields = (Object.keys(ROLES) as Role[]).flatMap((k) =>
-    fieldsFor(`${ROLE_ICON[k]} ${ROLES[k]} (${g[k].length})`, g[k].map((x) => line(x))));
-  if (g.bench.length) fields = fields.concat(fieldsFor(`Bench (${g.bench.length})`, g.bench.map((x) => line(x, true))));
-  if (g.tentative.length) fields = fields.concat(fieldsFor(`❔ Tentative (${g.tentative.length})`, g.tentative.map((x) => line(x, true))));
+    fieldsFor(`${ROLE_ICON[k]} ${ROLES[k]} (${g[k].length})`, g[k].map((x) => line(x, icons))));
+  if (g.bench.length) fields = fields.concat(fieldsFor(`Bench (${g.bench.length})`, g.bench.map((x) => line(x, icons, true))));
+  if (g.tentative.length) fields = fields.concat(fieldsFor(`❔ Tentative (${g.tentative.length})`, g.tentative.map((x) => line(x, icons, true))));
   if (g.absent.length) fields = fields.concat(fieldsFor(`✖️ Absent (${g.absent.length})`, g.absent.map((x) => `<@${x.userId}>`)));
   return { title: r.title.slice(0, 256), description: desc.join("\n").slice(0, 4096), fields: fields.slice(0, 25),
            color: r.state === "live" ? 0x57f287 : 0xfee75c };

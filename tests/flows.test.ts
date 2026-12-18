@@ -49,6 +49,8 @@ class FakeDiscord {
   }
   async deleteMessage(_c: string, id: string) { this.messages.delete(id); }
   async pin() {}
+  emojis: { id: string; name: string }[] = [];
+  async appEmojis() { return this.emojis; }
   async followup(_t: string, body: { content: string }) { this.followups.push(body.content); }
   sent(channel: string) { return [...this.messages.values()].filter((m) => m.channel === channel).map((m) => m.body); }
 }
@@ -169,30 +171,39 @@ describe("creating a raid", () => {
 });
 
 describe("signing up", () => {
-  it("role -> class -> on the post; bench past the size; tentative keeps the class", async () => {
+  it("role -> spec (with its icon) -> on the post; bench past the size; tentative keeps the spec", async () => {
+    discord.emojis = [{ id: "901", name: "rb_holy_priest" }, { id: "902", name: "rb_fire_mage" }, { id: "5", name: "other" }];
+    R.resetIconCache();
     const r = await createHyjal();
     const ask = await run(press(`rb:${r.id}:heal`));
-    expect(JSON.stringify(ask.data.components)).toContain('"label":"Priest"');
-    await run(press(`rb:${r.id}:cls:heal`, member("1"), ["Priest"]));
-    await run(press(`rb:${r.id}:cls:dps`, member("2"), ["Mage"]));
-    await run(press(`rb:${r.id}:cls:dps`, member("3"), ["Rogue"]));
+    expect(ask.data.content).toContain("which spec?");
+    const opts = JSON.stringify(ask.data.components);
+    expect(opts).toContain('"label":"Holy Priest","value":"Holy Priest","default":false,"emoji":{"id":"901","name":"rb_holy_priest"}');
+    expect(opts).toContain('"label":"Restoration Shaman","value":"Restoration Shaman","default":false}');   // no icon uploaded: still offered
+    expect(opts).not.toContain("Fire Mage");                                     // healer specs only
+    const done = await run(press(`rb:${r.id}:cls:heal`, member("1"), ["Holy Priest"]));
+    expect(done.data.content).toContain("as <:rb_holy_priest:901> **Holy Priest** (Healer)");
+    await run(press(`rb:${r.id}:cls:dps`, member("2"), ["Fire Mage"]));
+    await run(press(`rb:${r.id}:cls:dps`, member("3"), ["Combat Rogue"]));
     const post = discord.messages.get(r.messageId!)!.body as { embeds: { description: string; fields: { name: string; value: string }[] }[] };
     expect(post.embeds[0].description).toContain("**Signed up:** 2/2");
-    expect(post.embeds[0].fields.find((f) => f.name === "Bench (1)")?.value).toBe("<@3> ⚔️ Rogue");
-    // a class that doesn't fit the role is refused
-    expect((await run(press(`rb:${r.id}:cls:tank`, member("4"), ["Mage"]))).data.content).toMatch(/Pick a class/);
+    expect(post.embeds[0].fields.find((f) => f.name === "💚 Healer (1)")?.value).toBe("<:rb_holy_priest:901> <@1> Holy Priest");
+    expect(post.embeds[0].fields.find((f) => f.name === "Bench (1)")?.value).toBe("<@3> ⚔️ Combat Rogue");
+    // a spec that doesn't fit the role is refused
+    expect((await run(press(`rb:${r.id}:cls:tank`, member("4"), ["Fire Mage"]))).data.content).toMatch(/Pick a spec/);
     await run(press(`rb:${r.id}:tent`, member("1")));
-    expect(await store.signup(r.id, "1")).toMatchObject({ status: "tentative", cls: "Priest", name: "User 1" });
-    // picking the role again pre-selects their class
+    expect(await store.signup(r.id, "1")).toMatchObject({ status: "tentative", cls: "Holy Priest", name: "User 1" });
+    // picking the role again pre-selects their spec
     expect(JSON.stringify((await run(press(`rb:${r.id}:heal`, member("1")))).data.components))
-      .toContain('"label":"Priest","value":"Priest","default":true');
+      .toContain('"label":"Holy Priest","value":"Holy Priest","default":true');
+    discord.emojis = []; R.resetIconCache();
   });
 });
 
 describe("the timer", () => {
   it("opens voice and pings, then deletes both channels when the time's up", async () => {
     const r = await createHyjal();
-    await run(press(`rb:${r.id}:cls:dps`, member("1"), ["Mage"]));
+    await run(press(`rb:${r.id}:cls:dps`, member("1"), ["Fire Mage"]));
     await run(press(`rb:${r.id}:absent`, member("2")));
     const [openJob, endJob] = sched.jobs;
     now = openJob.at;

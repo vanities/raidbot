@@ -36,6 +36,7 @@ You need free accounts on Discord's Developer Portal, Vercel, Neon (Postgres) an
 4. **Back in the Developer Portal**: General Information → *Interactions Endpoint URL* = `https://<your-site>/api/interactions`; OAuth2 → *Redirects* → add `https://<your-site>/api/auth/callback`.
 5. **Invite the bot** with the link on the website (it asks for View Channels, Manage Channels, Send Messages, Embed Links, Read Message History and Pin Messages). Someone with *Manage Server* approves it.
 6. **Log in on the website**, pick the server, set the time zone, and post the panel in an officers-only channel.
+7. **Spec icons (optional):** `npm run emojis` uploads the 28 spec icons as the bot's own emojis (once per bot; uses `.env`). Without them sign-ups still work, just without icons. The icons are World of Warcraft spell icons, © Blizzard Entertainment, fetched from Wowhead's icon CDN at upload time; none are stored in this repo.
 
 Who can create and manage raids (in Discord and on the website): members with *Manage Events*, *Manage Server* or *Administrator*, members with the officer role picked in settings, and whoever created that raid.
 
