@@ -78,7 +78,7 @@ export default async function GuildPage({ params }: { params: Promise<{ id: stri
             <span className="hint">Server time. Everyone sees raid times in their own time zone in Discord; the Create raid
               form uses each officer&apos;s own zone once they&apos;ve logged in here, and this one otherwise.</span></label>
 
-          <div className="field"><span>Start times in the form <CheckAll name="times" /></span>
+          <div className="field"><span>Start times in the form <CheckAll name="times" max={25} pmOnly /></span>
             <div className="grid">{TIMES.map((t) => (
               <label key={t}><input type="checkbox" name="times" value={t} defaultChecked={s.startTimes.includes(t)} /> {time12(t)}</label>
             ))}</div>

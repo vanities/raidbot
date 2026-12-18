@@ -61,7 +61,8 @@ export function normalize(raw: Partial<Record<keyof Settings | "officerRole", un
   const keep = num(r.keepHours);
   s.keepHours = s.keepChoices.includes(keep) ? keep : s.keepChoices.includes(4) ? 4 : s.keepChoices[0];
   if (Array.isArray(r.startTimes)) {
-    const t = [...new Set(r.startTimes.map(clock).filter((x): x is string => !!x))].sort().slice(0, 25);
+    // Discord dropdowns hold 25 choices: keep the latest 25 (raids are evenings)
+    const t = [...new Set(r.startTimes.map(clock).filter((x): x is string => !!x))].sort().slice(-25);
     if (t.length) s.startTimes = t;
   }
   const dflt = clock(r.defaultTime);

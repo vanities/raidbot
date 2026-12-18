@@ -71,6 +71,12 @@ describe("the form", () => {
       .toBe("2026-12-18");                                                   // 11:30pm Eastern is still the 18th there
     expect(C.normalize({ startTimes: ["19:00", "21:00"], defaultTime: "20:00" }).defaultTime).toBe("21:00");   // removed from the list -> the middle one
     expect(C.normalize({ defaultTime: "21:30" }).defaultTime).toBe("21:30");
+    // all 48 half-hours ticked: Discord's 25-choice limit keeps the latest (the PM ones), not midnight to noon
+    const all = Array.from({ length: 48 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`);
+    const kept = C.normalize({ startTimes: all }).startTimes;
+    expect(kept).toHaveLength(25);
+    expect(kept[0]).toBe("11:30");
+    expect(kept.at(-1)).toBe("23:30");
   });
 
   it("says what time zone and what time it is there", () => {
