@@ -24,7 +24,8 @@ export type Settings = {
   defaultSize: number | null;  // raid size; sign-ups past it go to the bench (null = no cap)
   officerRoles: string[];  // role ids that may create and manage raids (Admin / Manage Server always can)
   allowManageEvents: boolean;  // also anyone with the Manage Events permission
-  category: string;        // raid channels go in this category (made if missing)
+  categoryId: string;      // raid channels go in this category (picked on the website)
+  category: string;        // ...or, if none is picked or it's gone, the category with this name (made if missing)
 };
 
 export const DEFAULTS: Settings = {
@@ -38,6 +39,7 @@ export const DEFAULTS: Settings = {
   defaultSize: null,
   officerRoles: [],
   allowManageEvents: true,
+  categoryId: "",
   category: "Raids",
 };
 
@@ -76,6 +78,7 @@ export function normalize(raw: Partial<Record<keyof Settings | "officerRole", un
   s.officerRoles = [...new Set(roles.filter((x): x is string => typeof x === "string" && /^\d{1,25}$/.test(x)))].slice(0, 25);
   if (typeof r.allowManageEvents === "boolean") s.allowManageEvents = r.allowManageEvents;
   if (typeof r.category === "string" && r.category.trim()) s.category = r.category.trim().slice(0, 100);
+  if (typeof r.categoryId === "string" && /^\d{0,25}$/.test(r.categoryId)) s.categoryId = r.categoryId;
   return s;
 }
 

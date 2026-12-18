@@ -14,7 +14,8 @@ export async function saveSettings(guildId: string, f: FormData) {
   await d.store.saveSettings(guildId, normalize({
     tz: f.get("tz"), leadMin: f.get("leadMin"), keepChoices: all(f, "keep"), keepHours: f.get("keepHours"),
     startTimes: all(f, "times"), defaultTime: f.get("defaultTime"), daysAhead: f.get("daysAhead"), defaultSize: f.get("defaultSize"),
-    officerRoles: all(f, "roles"), allowManageEvents: f.get("allowManageEvents") === "on", category: f.get("category"),
+    officerRoles: all(f, "roles"), allowManageEvents: f.get("allowManageEvents") === "on",
+    categoryId: f.get("categoryId"), category: f.get("category"),
   }));
   await refreshPanel(d, guildId).catch(() => undefined);
   revalidatePath(`/g/${guildId}`);

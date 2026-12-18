@@ -67,7 +67,8 @@ export function raidModal(s: Settings, nowMs: number, r?: Raid, tz = s.tz, own =
 
 async function category(d: Deps, guildId: string, s: Settings, channels?: Channel[]) {
   const all = channels ?? await d.discord.channels(guildId);
-  const found = all.find((c) => c.type === 4 && c.name.toLowerCase() === s.category.toLowerCase());
+  const found = all.find((c) => c.type === 4 && c.id === s.categoryId)
+    ?? all.find((c) => c.type === 4 && c.name.toLowerCase() === s.category.toLowerCase());
   return found ?? d.discord.createChannel(guildId, { name: s.category, type: 4 });
 }
 

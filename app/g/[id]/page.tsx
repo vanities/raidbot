@@ -124,9 +124,15 @@ export default async function GuildPage({ params }: { params: Promise<{ id: stri
             <span className="hint">These people get the Create raid button and this website. Admins and Manage Server
               always can (so nobody gets locked out), and whoever created a raid can edit or end it.</span></div>
           <div className="row">
-            <label className="field"><span>Channel category</span>
-              <input name="category" defaultValue={s.category} maxLength={100} />
-              <span className="hint">Raid channels go here (made if missing).</span></label>
+            <label className="field"><span>Raid channels go in</span>
+              <select name="categoryId" defaultValue={s.categoryId}>
+                <option value="">a category named &quot;{s.category}&quot; (made if missing)</option>
+                {channels.filter((c) => c.type === 4).sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+                  .map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+              <input type="hidden" name="category" value={s.category} />
+              <span className="hint">The raid&apos;s text and voice channels are created here and copy its permissions.
+                The bot needs View Channel and Manage Channels in it.</span></label>
           </div>
           <button className="btn">Save settings</button>
         </form>

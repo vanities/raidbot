@@ -120,6 +120,13 @@ describe("creating a raid", () => {
     expect(discord.followups.at(-1)).toContain("(<t:");
     expect(discord.followups.at(-1)).toContain("· Server: Sat Dec 19, 8:00 PM CST");
     expect(discord.followups.at(-1)).toContain("You picked **Sat, Dec 19, 8:00 PM CST**.");
+    // with a category picked on the website, it's used (no new category)
+    discord.channelsList.push({ id: "77", name: "Raid", type: 4 });
+    await store.saveSettings(G, C.normalize({ ...(await store.settings(G)), categoryId: "77" }));
+    discord.calls = [];
+    await run(submit("rbm:new", { title: "Onyxia", day: "2026-12-19", time: "21:00", keep: "3" }));
+    expect(discord.calls).toEqual(["create 0 onyxia-dec-19"]);
+    expect(discord.channelsList.find((c) => c.name === "onyxia-dec-19")?.parent_id).toBe("77");
   });
 
   it("an officer who logged in to the website picks in their own time zone", async () => {
