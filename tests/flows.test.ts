@@ -61,12 +61,16 @@ const member = (id: string, perms = "0", roles: string[] = []) =>
 const MANAGE_EVENTS = String(1n << 33n);
 const press = (custom_id: string, who = member("1"), values?: string[]): Interaction =>
   ({ type: 3, token: "tok", guild_id: G, member: who, data: { custom_id, ...(values ? { values } : {}) } });
-const submit = (cid: string, { day, ...v }: Record<string, string>, who = member("42", MANAGE_EVENTS)): Interaction => ({
+// tests write the start as "20:00"; the form sends "8:00" + "PM"
+const submit = (custom_id: string, { time, ...v }: Record<string, string>, who = member("42", MANAGE_EVENTS)): Interaction => {
+  if (time && /^\d\d:\d\d$/.test(time)) { const t = C.split12(time); v.time = t.clock; v.ampm = t.ampm; }
+  else if (time) v.time = time;
+  return {
   type: 5, token: "tok", guild_id: G, member: who,
-  data: { custom_id: `${cid}:${day}:${Number((v.time ?? "00").slice(0, 2)) >= 12 ? "PM" : "AM"}`,
-          components: Object.entries(v).map(([k, val]) => ({ type: 18, component:
-    ["time", "keep"].includes(k) ? { type: 3, custom_id: k, values: [val] } : { type: 4, custom_id: k, value: val } })) },
-});
+  data: { custom_id, components: Object.entries(v).map(([k, val]) => ({ type: 18, component:
+    ["day", "time", "ampm", "keep"].includes(k) ? { type: 3, custom_id: k, values: [val] } : { type: 4, custom_id: k, value: val } })) },
+  };
+};
 async function run(i: Interaction) {
   const r = await handle(i, d);
   if (r.after) await r.after();
@@ -91,26 +95,19 @@ async function createHyjal() {
 describe("creating a raid", () => {
   it("only officers get the form, and it names the time zone", async () => {
     expect((await run(press("rb:new"))).data.content).toMatch(/Only officers/);
-    expect((await run(press("rb:newday", member("9"), ["2026-12-19|PM"]))).data.content).toMatch(/Only officers/);
-    const pick = await run(press("rb:new", member("2", MANAGE_EVENTS)));    // step 1: which half-day
-    expect(pick.data.content).toContain("which day?");
-    expect(pick.data.content).toContain("Server time: Central Standard Time (CST) - it's 3:00 PM Fri");
-    expect(pick.data.content).toContain("Log in to the website once");
-    expect(JSON.stringify(pick.data.components)).toContain('"value":"2026-12-18|PM","label":"Today, Fri Dec 18 · PM"');
-    const form = await run(press("rb:newday", member("2", MANAGE_EVENTS), ["2026-12-18|PM"]));   // step 2: the form
+    const form = await run(press("rb:new", member("2", MANAGE_EVENTS)));      // the button opens the form directly
     expect(form.type).toBe(9);
+    expect(form.data.custom_id).toBe("rbm:new");
     const json = JSON.stringify(form.data);
-    expect(form.data.custom_id).toBe("rbm:new:2026-12-18:PM");
-    expect(json).toContain('"value":"20:00","label":"8:00 PM","default":true');
-    expect(json).not.toContain('"value":"15:00"');                           // 3:00 PM already passed
-    expect(json).toContain('"value":"15:30"');
-    expect(form.data.components).toHaveLength(4);
+    expect(form.data.components).toHaveLength(5);                              // Discord's limit
+    expect(json).toContain('"value":"2026-12-18","label":"Today, Fri Dec 18","default":true');   // 8pm is still ahead
+    expect(json).toContain('"value":"8:00","label":"8:00","default":true');
+    expect(json).toContain('"value":"PM","label":"PM"');
     const hints = (form.data.components as { description?: string }[]).map((c) => c.description ?? "");
-    expect(hints[0]).toBe('"Hyjal Summit" → #hyjal-summit-dec-18 (lowercase, spaces → dashes) + 🔊 Hyjal Summit');
+    expect(hints[0]).toBe('"Hyjal Summit" → #hyjal-summit-dec-19 (lowercase, spaces → dashes) + 🔊 Hyjal Summit');
     expect(hints[1]).toBe("Server time: Central Standard Time (CST) - it's 3:00 PM Fri");
+    expect(hints[2]).toContain("Log in to the website once");
     for (const h of hints) expect(h.length).toBeLessThanOrEqual(100);      // Discord cuts hints at 100
-    // a half-day that ran out while the menu was open
-    expect((await run(press("rb:newday", member("2", MANAGE_EVENTS), ["2026-12-18|AM"]))).data.content).toMatch(/passed/);
     expect(json).toContain('"label":"4 hours after the start","default":true');
     // limited to the raid-manager roles: Manage Events alone no longer works, the roles and admins do
     await store.saveSettings(G, C.normalize({ tz: TZ, officerRoles: ["777", "888"], allowManageEvents: false }));
@@ -147,20 +144,18 @@ describe("creating a raid", () => {
 
   it("an officer who logged in to the website picks in their own time zone", async () => {
     await store.setUserTz("42", "America/New_York");
-    expect((await run(press("rb:new", member("42", MANAGE_EVENTS)))).data.content)
-      .toContain("Your time: Eastern Standard Time (EST) - it's 4:00 PM Fri");
-    const form = JSON.stringify((await run(press("rb:newday", member("42", MANAGE_EVENTS), ["2026-12-19|PM"]))).data);
-    expect(form).toContain('"value":"21:00","label":"9:00 PM","default":true');   // 8pm server = 9pm for them
+    const form = JSON.stringify((await run(press("rb:new", member("42", MANAGE_EVENTS)))).data);
+    expect(form).toContain("Your time: Eastern Standard Time (EST) - it's 4:00 PM Fri");
+    expect(form).toContain('"value":"9:00","label":"9:00","default":true');     // 8pm server = 9pm for them
     await run(submit("rbm:new", { title: "Hyjal", day: "2026-12-19", time: "21:00", keep: "4" }));   // 9pm Eastern
     const r = (await store.active(G))[0];
     expect(DateTime.fromSeconds(r.startTs).setZone(TZ).toFormat("ccc HH:mm")).toBe("Sat 20:00");    // = 8pm Central
     expect(discord.followups.at(-1)).toContain("Server: Sat Dec 19, 8:00 PM CST");
     expect(discord.followups.at(-1)).toContain("You picked **Sat, Dec 19, 9:00 PM EST** (your time zone)");
     // editing shows the raid's current time in their zone
-    expect(JSON.stringify((await run(press(`rb:${r.id}:edit`, member("42")))).data.components))
-      .toContain('"value":"2026-12-19|PM","label":"Tomorrow, Sat Dec 19 · PM","description":"12:00 PM - 11:30 PM (afternoon / evening)","default":true');
-    expect(JSON.stringify((await run(press(`rb:${r.id}:editday`, member("42"), ["2026-12-19|PM"]))).data))
-      .toContain('"value":"21:00","label":"9:00 PM","default":true');
+    const edit = JSON.stringify((await run(press(`rb:${r.id}:edit`, member("42")))).data);
+    expect(edit).toContain('"value":"2026-12-19","label":"Tomorrow, Sat Dec 19","default":true');
+    expect(edit).toContain('"value":"9:00","label":"9:00","default":true');
   });
 
   it("refuses a time that already passed, and explains missing permissions", async () => {

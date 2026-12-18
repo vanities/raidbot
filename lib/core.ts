@@ -19,7 +19,7 @@ export type Settings = {
   keepChoices: number[];   // "delete the raid's channels N hours after the start" dropdown
   keepHours: number;       // which of those is pre-picked
   defaultTime: string;     // the form's pre-picked start time, "HH:MM" 24h, server time
-  daysAhead: number;       // how many days the "which day?" menu offers (each has an AM and a PM half; max 12)
+  daysAhead: number;       // how many days the form's Day dropdown offers (max 25)
   defaultSize: number | null;  // raid size; sign-ups past it go to the bench (null = no cap)
   officerRoles: string[];  // role ids that may create and manage raids (Admin / Manage Server always can)
   allowManageEvents: boolean;  // also anyone with the Manage Events permission
@@ -33,7 +33,7 @@ export const DEFAULTS: Settings = {
   keepChoices: [2, 3, 4, 5, 6, 12],
   keepHours: 4,
   defaultTime: "20:00",
-  daysAhead: 12,
+  daysAhead: 14,
   defaultSize: null,
   officerRoles: [],
   allowManageEvents: true,
@@ -63,7 +63,7 @@ export function normalize(raw: Partial<Record<keyof Settings | "officerRole", un
   const dflt = clock(r.defaultTime);
   if (dflt && /:(00|30)$/.test(dflt)) s.defaultTime = dflt;
   const days = num(r.daysAhead);
-  if (Number.isInteger(days) && days >= 1) s.daysAhead = Math.min(days, 12);   // 2 halves a day, 25-choice menu
+  if (Number.isInteger(days) && days >= 1) s.daysAhead = Math.min(days, 25);   // Discord dropdowns: 25 choices
   const size = num(r.defaultSize);
   s.defaultSize = Number.isInteger(size) && size >= 1 && size <= 80 ? size : null;
   const roles = Array.isArray(r.officerRoles) ? r.officerRoles : r.officerRole ? [r.officerRole] : [];   // old: one role
@@ -126,53 +126,52 @@ export function defaultStart(s: Settings, tz: string, nowMs: number) {
   return `${String(Math.floor(mins / 60)).padStart(2, "0")}:${String(mins % 60).padStart(2, "0")}`;
 }
 
-// Picking a start takes two steps, because a Discord form can't change one dropdown based on another:
-//   1. a menu of half-days ("Today · PM", "Tomorrow · AM", …) - halves that are already over aren't offered;
-//   2. the form, whose start-time dropdown has only that half-day's half hours that are still ahead (at most 24).
+// The start is picked in one form: Day + Start time (every half hour, 12:00-11:30) + AM/PM, all dropdowns, in the
+// form's zone. Discord can't make one dropdown depend on another, so a time that has already passed is refused on
+// submit (startFrom) rather than hidden.
 
-export type Half = "AM" | "PM";
-export const isHalf = (h: unknown): h is Half => h === "AM" || h === "PM";
+export const HALF_HOURS = Array.from({ length: 24 }, (_, i) => `${i < 2 ? 12 : Math.floor(i / 2)}:${i % 2 ? "30" : "00"}`);
 
-/** The half-hours of one half-day in `tz` that haven't started yet -> [{ value "HH:MM", label "8:00 PM" }]. */
-export function timesFor(day: string, half: Half, tz: string, nowMs: number) {
-  const out: { value: string; label: string }[] = [];
-  for (let i = 0; i < 24; i++) {
-    const h = Math.floor(i / 2) + (half === "PM" ? 12 : 0);
-    const hhmm = `${String(h).padStart(2, "0")}:${i % 2 ? "30" : "00"}`;
-    const t = DateTime.fromISO(`${day}T${hhmm}`, { zone: tz });
-    if (t.isValid && t.toMillis() > nowMs) out.push({ value: hhmm, label: t.toFormat("h:mm a") });
-  }
-  return out;
+/** "20:00" -> { clock: "8:00", ampm: "PM" } */
+export function split12(hhmm: string) {
+  const [h, m] = hhmm.split(":").map(Number);
+  return { clock: `${h % 12 || 12}:${String(m).padStart(2, "0")}`, ampm: h >= 12 ? "PM" : "AM" };
 }
 
-const halfOf = (hhmm: string): Half => (Number(hhmm.slice(0, 2)) >= 12 ? "PM" : "AM");
+/** "8:00" + "PM" -> "20:00" (null if not one of the choices) */
+export function join12(clock12: string, ampm: string) {
+  if (!HALF_HOURS.includes(clock12) || !["AM", "PM"].includes(ampm)) return null;
+  const [h, m] = clock12.split(":").map(Number);
+  return `${String((h % 12) + (ampm === "PM" ? 12 : 0)).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
 
-/** Step 1's menu. `pick` = "YYYY-MM-DD|PM" to pre-select (editing); otherwise the first half-day holding the default start. */
-export function halfDayOptions(s: Settings, nowMs: number, tz: string, pick?: string): Option[] {
-  const today = DateTime.fromMillis(nowMs).setZone(tz).startOf("day");
+/** Days to pick from, in `tz`. Today is left out once its last half hour (11:30 PM) has passed. Pre-picks `pick`, else
+ *  today if the default start is still ahead today, else tomorrow. */
+export function dayOptions(s: Settings, nowMs: number, tz: string, pick?: string): Option[] {
+  const now = DateTime.fromMillis(nowMs).setZone(tz);
+  const today = now.startOf("day");
   const out: Option[] = [];
-  for (let i = 0; i < s.daysAhead && out.length < 25; i++) {
+  for (let i = 0; i < s.daysAhead + 1 && out.length < Math.min(s.daysAhead, 25); i++) {
     const d = today.plus({ days: i });
-    const day = d.toISODate()!;
-    const name = i === 0 ? `Today, ${d.toFormat("ccc LLL d")}` : i === 1 ? `Tomorrow, ${d.toFormat("ccc LLL d")}`
-      : d.toFormat("cccc LLL d");
-    for (const half of ["AM", "PM"] as Half[]) {
-      if (out.length >= 25 || !timesFor(day, half, tz, nowMs).length) continue;   // that half is already over
-      out.push({ value: `${day}|${half}`, label: `${name} · ${half}`,
-                 description: half === "PM" ? "12:00 PM - 11:30 PM (afternoon / evening)" : "12:00 AM - 11:30 AM (night / morning)" });
-    }
+    if (i === 0 && d.set({ hour: 23, minute: 30 }) <= now) continue;
+    out.push({ value: d.toISODate()!, label: i === 0 ? `Today, ${d.toFormat("ccc LLL d")}`
+      : i === 1 ? `Tomorrow, ${d.toFormat("ccc LLL d")}` : d.toFormat("cccc LLL d") });
   }
-  const want = pick && out.some((o) => o.value === pick) ? pick
-    : out.find((o) => o.value.endsWith(`|${halfOf(defaultStart(s, tz, nowMs))}`))?.value ?? out[0]?.value;
-  return mark(out, want);
+  if (pick && !out.some((o) => o.value === pick)) {   // editing a raid whose day isn't in the list
+    const d = DateTime.fromISO(pick, { zone: tz });
+    if (d.isValid) out.unshift({ value: pick, label: d.toFormat("cccc LLL d"), description: "current" });
+  }
+  const [h, m] = defaultStart(s, tz, nowMs).split(":").map(Number);
+  const todayOk = today.set({ hour: h, minute: m }) > now;
+  return mark(out.slice(0, 25), pick ?? (todayOk ? today.toISODate()! : today.plus({ days: 1 }).toISODate()!));
 }
 
-/** Step 2's start-time dropdown for the chosen half-day; pre-picks `pick` ("HH:MM") or the default start. */
-export function startOptions(s: Settings, day: string, half: Half, tz: string, nowMs: number, pick?: string): Option[] {
-  const times = timesFor(day, half, tz, nowMs);
-  const want = pick ?? defaultStart(s, tz, nowMs);
-  return mark(times, times.some((t) => t.value === want) ? want : times[0]?.value);
-}
+export const clockOptions = (pick: string): Option[] =>
+  mark(HALF_HOURS.map((c) => ({ value: c, label: c })), split12(pick).clock);
+
+export const ampmOptions = (pick: string): Option[] =>
+  mark([{ value: "PM", label: "PM", description: "noon to midnight - afternoon / evening" },
+        { value: "AM", label: "AM", description: "midnight to noon - night / morning" }], split12(pick).ampm);
 
 export function keepOptions(s: Settings, pick?: number): Option[] {
   const hours = [...new Set([...s.keepChoices, ...(pick ? [pick] : [])])].sort((a, b) => a - b).slice(0, 25);

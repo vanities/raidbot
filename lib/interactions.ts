@@ -39,14 +39,15 @@ export function formValues(components: unknown[] = []) {
   return out;
 }
 
-function readForm(i: Interaction, day: string, tz: string, nowMs: number): R.RaidInput {
+function readForm(i: Interaction, tz: string, nowMs: number): R.RaidInput {
   const v = formValues(i.data?.components);
   const title = (v.title ?? "").trim().slice(0, 80);
   if (!title) throw new UserError("Give the raid a name.");
   const keepHours = Number(v.keep);
   if (!(keepHours >= 0.5 && keepHours <= 24)) throw new UserError("Pick how long to keep the channels.");
-  if (!C.clock(v.time ?? "")) throw new UserError("Pick a start time.");
-  return { title, startTs: C.startFrom(day, v.time!, tz, nowMs), keepHours, note: (v.note ?? "").trim().slice(0, 400) };
+  const time = C.join12(v.time ?? "", v.ampm ?? "");
+  if (!time) throw new UserError("Pick a start time and AM or PM.");
+  return { title, startTs: C.startFrom(v.day ?? "", time, tz, nowMs), keepHours, note: "" };
 }
 
 /** The officer's own time zone if they've used the website, else the server's. */
@@ -85,11 +86,11 @@ export async function handle(i: Interaction, d: R.Deps): Promise<Result> {
 
   try {
     if (i.type === T.MODAL) {
-      const [, which, day = ""] = cid.split(":");
+      const [, which] = cid.split(":");
       if (which === "new") {
         if (!isOfficer(i, s)) return { body: reply("Only officers can create raids.") };
         const { tz } = await formTz(d, i.member.user.id, s);
-        const input = readForm(i, day, tz, nowMs);
+        const input = readForm(i, tz, nowMs);
         return later({ type: 5, data: { flags: EPH } }, async () => {
           const r = await R.createRaid(d, guildId, i.member!.user.id, input);
           return `✅ Created <#${r.chatId}>.\n**Starts:** ${when(r.startTs, s, tz)}\n`
@@ -100,21 +101,18 @@ export async function handle(i: Interaction, d: R.Deps): Promise<Result> {
       if (!r || r.state === "done") return { body: reply("This raid is over.") };
       if (!isOfficer(i, s, r.creatorId)) return { body: reply("Only officers (or whoever made the raid) can edit it.") };
       const { tz } = await formTz(d, i.member.user.id, s);
-      const input = readForm(i, day, tz, nowMs);
+      const input = readForm(i, tz, nowMs);
       return later({ type: 5, data: { flags: EPH } }, async () => {
-        const f = await R.editRaid(d, r, input);
+        const f = await R.editRaid(d, r, { ...input, note: r.note });   // the note is edited on the website
         return `✅ Saved.\n**Starts:** ${when(f.startTs, s, tz)}\nChannels are deleted <t:${C.endTs(f)}:F>.`;
       });
     }
 
     if (i.type !== T.COMPONENT || !cid.startsWith("rb:")) return { body: reply("I don't know that button.") };
-    if (cid === "rb:new" || cid === "rb:newday") {
+    if (cid === "rb:new") {
       if (!isOfficer(i, s)) return { body: reply("Only officers can create raids.") };
       const { tz, own } = await formTz(d, i.member.user.id, s);
-      if (cid === "rb:new") return { body: { type: 4, data: { ...R.halfDayPicker(s, nowMs, tz, own), flags: EPH } } };
-      const [day, half] = (i.data?.values?.[0] ?? "").split("|");
-      if (!C.isHalf(half) || !C.timesFor(day, half, tz, nowMs).length) return { body: reply("That time has passed - click Create raid again.") };
-      return { body: { type: 9, data: R.raidModal(s, nowMs, day, half, tz, own) } };
+      return { body: { type: 9, data: R.raidModal(s, nowMs, tz, own) } };
     }
     const [, idStr, action, arg] = cid.split(":");
     const r = await d.store.get(Number(idStr));
@@ -144,12 +142,9 @@ export async function handle(i: Interaction, d: R.Deps): Promise<Result> {
 
     if (!isOfficer(i, s, r.creatorId)) return { body: reply("Only officers (or whoever made the raid) can do that.") };
     if (action === "manage") return { body: reply("Officer options:", { components: R.manageComponents(r) }) };
-    if (action === "edit" || action === "editday") {
+    if (action === "edit") {
       const { tz, own } = await formTz(d, uid, s);
-      if (action === "edit") return { body: reply("", R.halfDayPicker(s, nowMs, tz, own, r)) };
-      const [day, half] = (i.data?.values?.[0] ?? "").split("|");
-      if (!C.isHalf(half) || !C.timesFor(day, half, tz, nowMs).length) return { body: reply("That time has passed - pick again.") };
-      return { body: { type: 9, data: R.raidModal(s, nowMs, day, half, tz, own, r) } };
+      return { body: { type: 9, data: R.raidModal(s, nowMs, tz, own, r) } };
     }
     if (action === "opennow") {
       return later(update("🔊 Opening voice…"), async () =>
