@@ -30,7 +30,7 @@ export const SPECS: Spec[] = [
   spec("dps", "aff_lock", "Affliction Warlock", "spell_shadow_deathcoil"),
   spec("dps", "demo_lock", "Demonology Warlock", "spell_shadow_metamorphosis"),
   spec("dps", "destro_lock", "Destruction Warlock", "spell_shadow_rainoffire"),
-  spec("dps", "shadow_priest", "Shadow Priest", "spell_shadow_shadowwordpain"),
+  spec("dps", "shadow_priest", "Shadow Priest", "spell_shadow_shadowform"),
   spec("dps", "cat_druid", "Feral (Cat) Druid", "ability_druid_catform"),
   spec("dps", "balance_druid", "Balance Druid", "spell_nature_starfall"),
   spec("dps", "ret_paladin", "Retribution Paladin", "spell_holy_auraoflight"),
