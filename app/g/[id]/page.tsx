@@ -78,22 +78,22 @@ export default async function GuildPage({ params }: { params: Promise<{ id: stri
             <span className="hint">Server time. Everyone sees raid times in their own time zone in Discord; the Create raid
               form uses each officer&apos;s own zone once they&apos;ve logged in here, and this one otherwise.</span></label>
 
-          <label className="field"><span>Start times in the form <CheckAll name="times" /></span>
+          <div className="field"><span>Start times in the form <CheckAll name="times" /></span>
             <div className="grid">{TIMES.map((t) => (
               <label key={t}><input type="checkbox" name="times" value={t} defaultChecked={s.startTimes.includes(t)} /> {time12(t)}</label>
             ))}</div>
             <span className="hint">Up to 25, in server time (the time zone above). Officers who have logged in here
-              see them converted to their own time in the Discord form.</span></label>
+              see them converted to their own time in the Discord form.</span></div>
           <label className="field"><span>Pre-picked start time</span>
             <select name="defaultTime" defaultValue={s.defaultTime}>
               {s.startTimes.map((t) => <option key={t} value={t}>{time12(t)}</option>)}
             </select>
             <span className="hint">What the Start time dropdown starts on (save after changing the list above to see new times here).</span></label>
 
-          <label className="field"><span>&quot;Delete the raid&apos;s channels&quot; choices (hours after the start) <CheckAll name="keep" /></span>
+          <div className="field"><span>&quot;Delete the raid&apos;s channels&quot; choices (hours after the start) <CheckAll name="keep" /></span>
             <div className="grid">{[...new Set([...KEEP, ...s.keepChoices])].sort((a, b) => a - b).map((h) => (
               <label key={h}><input type="checkbox" name="keep" value={h} defaultChecked={s.keepChoices.includes(h)} /> {fmtHours(h)}h</label>
-            ))}</div></label>
+            ))}</div></div>
 
           <div className="row">
             <label className="field"><span>Pre-picked</span>
@@ -115,14 +115,14 @@ export default async function GuildPage({ params }: { params: Promise<{ id: stri
 
           <div className="row">
           </div>
-          <label className="field"><span>Who can create raids <CheckAll name="roles" /></span>
+          <div className="field"><span>Who can create raids <CheckAll name="roles" /></span>
             <div className="grid">{managerRoles.map((r) => (
               <label key={r.id}><input type="checkbox" name="roles" value={r.id} defaultChecked={s.officerRoles.includes(r.id)} /> {r.name}</label>
             ))}</div>
             <label style={{ display: "block", marginTop: 8 }}><input type="checkbox" name="allowManageEvents"
               defaultChecked={s.allowManageEvents} /> Also anyone with the <b>Manage Events</b> permission</label>
             <span className="hint">These people get the Create raid button and this website. Admins and Manage Server
-              always can (so nobody gets locked out), and whoever created a raid can edit or end it.</span></label>
+              always can (so nobody gets locked out), and whoever created a raid can edit or end it.</span></div>
           <div className="row">
             <label className="field"><span>Channel category</span>
               <input name="category" defaultValue={s.category} maxLength={100} />
