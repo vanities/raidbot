@@ -63,6 +63,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
           )}
         </div>
       )}
+      <p className="small muted"><a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> ·{" "}
+        <a href="https://github.com/vanities/raidbot">Source code</a></p>
     </>
   );
 }

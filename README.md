@@ -18,7 +18,7 @@ You need free accounts on Discord's Developer Portal, Vercel, Neon (Postgres) an
 
 1. **Discord app** at <https://discord.com/developers/applications> → *New Application*. From it you need the **Application ID** and **Public Key** (General Information), the **Bot Token** (Bot → Reset Token) and the **Client Secret** (OAuth2). No privileged intents.
 2. **Vercel project** from this repo. Add Neon and Upstash QStash to it.
-3. **Environment variables** in Vercel (Project → Settings → Environment Variables):
+3. **Environment variables.** Copy `.env.example` to `.env`, fill it in, and run `npm run env:push` (pushes every filled-in key to Vercel as a hidden value, never printing it; `.env` stays out of git and deploys). Or add them by hand in Vercel (Project → Settings → Environment Variables):
 
    | Name | What |
    |---|---|
