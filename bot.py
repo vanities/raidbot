@@ -2,7 +2,7 @@
 
 Officers click "Create raid" in an admin channel and fill in a form. The bot makes a text channel for that raid with
 the sign-up post in it (people sign up and talk there). At raid time it opens a voice channel and pings everyone signed
-up. When the raid is over (voice empty for a while) it deletes the voice channel and the raid's text channel.
+up. The number of hours set in the form after the start, it deletes the voice channel and the raid's text channel.
 
 Everything is buttons and forms; the only slash command is /raidpanel, which puts the "Create raid" panel in a channel.
 """
@@ -78,9 +78,12 @@ class RaidForm(discord.ui.Modal):
             default=dt.datetime.fromtimestamp(raid.start_ts, tz).strftime("%m/%d %I:%M%p").lower() if raid else None)
         self.size = discord.ui.TextInput(label="Size (blank = no cap, extras go to bench)", required=False,
                                          max_length=2, default=str(raid.size) if raid and raid.size else None)
+        self.keep = discord.ui.TextInput(label="Delete channels after (hours from the start)", required=False,
+                                         max_length=6, placeholder=core.fmt_hours(bot.cfg.keep_hours),
+                                         default=core.fmt_hours(raid.keep_hours if raid else bot.cfg.keep_hours))
         self.note = discord.ui.TextInput(label="Note (optional)", style=discord.TextStyle.paragraph, required=False,
                                          max_length=400, default=raid.note if raid else None)
-        for item in (self.name, self.when, self.size, self.note):
+        for item in (self.name, self.when, self.size, self.keep, self.note):
             self.add_item(item)
 
     async def on_submit(self, inter):
@@ -89,14 +92,16 @@ class RaidForm(discord.ui.Modal):
             size = int(self.size.value) if self.size.value.strip() else None
             if size is not None and not 1 <= size <= 80:
                 raise ValueError("Size has to be 1-80 (or blank).")
+            keep = core.parse_hours(self.keep.value, self.bot.cfg.keep_hours)
         except ValueError as e:
-            msg = str(e) if "Size" in str(e) or "`" in str(e) or "<t:" in str(e) else "Size has to be a number."
+            known = ("Size", "`", "<t:", "Channels")
+            msg = str(e) if any(k in str(e) for k in known) else "Size has to be a number."
             return await inter.response.send_message(f"{msg}\nNothing was saved - click the button again.",
                                                      ephemeral=True)
         if self.raid:
-            await self.bot.edit_raid(inter, self.raid, self.name.value.strip(), start, size, self.note.value.strip())
+            await self.bot.edit_raid(inter, self.raid, self.name.value.strip(), start, size, keep, self.note.value.strip())
         else:
-            await self.bot.create_raid(inter, self.name.value.strip(), start, size, self.note.value.strip())
+            await self.bot.create_raid(inter, self.name.value.strip(), start, size, keep, self.note.value.strip())
 
 
 # ---------------------------------------------------------------- the bot
@@ -105,7 +110,6 @@ class RaidBot(discord.Client):
     def __init__(self, store, cfg):
         intents = discord.Intents.none()
         intents.guilds = True
-        intents.voice_states = True   # to see when the raid's voice channel empties
         super().__init__(intents=intents,
                          allowed_mentions=discord.AllowedMentions(everyone=False, roles=False, users=True))
         self.store, self.cfg, self.tz = store, cfg, ZoneInfo(cfg.tz)
@@ -170,7 +174,7 @@ class RaidBot(discord.Client):
         e = discord.Embed(title="📅 Raid planner", color=0x5865F2,
                           description="Click **Create raid**, fill in the name and time, and the bot makes a channel "
                                       "with the sign-up in it. At raid time it opens a voice channel and pings "
-                                      f"everyone signed up. Both channels are deleted after the raid.\n\n"
+                                      "everyone signed up. Both channels are deleted however many hours after the start you set in the form.\n\n"
                                       + core.panel_text(self.store.active(guild_id), self.cfg))
         e.set_footer(text=f"Times are read as {self.cfg.tz}. Everyone sees them in their own time zone.")
         return e
@@ -210,14 +214,14 @@ class RaidBot(discord.Client):
                 return c
         return await guild.create_category(self.cfg.category, reason="raid bot")
 
-    async def create_raid(self, inter, title, start, size, note):
+    async def create_raid(self, inter, title, start, size, keep, note):
         await inter.response.defer(ephemeral=True)
         guild = inter.guild
-        rid = self.store.create(guild.id, title, int(start.timestamp()), size, note, inter.user.id)
+        rid = self.store.create(guild.id, title, int(start.timestamp()), size, note, inter.user.id, keep)
         try:
             chan = await guild.create_text_channel(core.channel_name(title, start), category=await self.category(guild),
-                                                   topic=f"{title} - sign up with the buttons below. "
-                                                         "This channel is deleted after the raid.",
+                                                   topic=f"{title} - sign up with the buttons below. This channel "
+                                                         f"is deleted {core.fmt_hours(keep)}h after the start.",
                                                    reason=f"raid created by {inter.user}")
             self.store.update(rid, chat_id=chan.id, channel_id=chan.id)
             msg = await chan.send(embed=self.embed(self.store.get(rid)), view=signup_view(rid))
@@ -232,18 +236,20 @@ class RaidBot(discord.Client):
                                              "and **Embed Links** (re-invite me with the link in my log).", ephemeral=True)
         await self.refresh_panel(guild.id)
         await inter.followup.send(f"Created {chan.mention} for <t:{int(start.timestamp())}:F>. Voice opens "
-                                  f"{self.cfg.lead_min} min before and pings everyone signed up.", ephemeral=True)
+                                  f"{self.cfg.lead_min} min before and pings everyone signed up; both channels are deleted "
+                                  f"<t:{int(start.timestamp() + keep * 3600)}:F>.", ephemeral=True)
         log.info("raid %d created: %s at %s", rid, title, start.isoformat())
 
-    async def edit_raid(self, inter, raid, title, start, size, note):
-        kw = dict(title=title, size=size, note=note)
+    async def edit_raid(self, inter, raid, title, start, size, keep, note):
+        kw = dict(title=title, size=size, note=note, keep_hours=keep)
         if int(start.timestamp()) != raid.start_ts:
             if raid.state != "open":
                 return await inter.response.send_message("Voice is already open, so the time can't change now.",
                                                          ephemeral=True)
             kw["start_ts"] = int(start.timestamp())
         self.store.update(raid.id, **kw)
-        await inter.response.send_message("Saved.", ephemeral=True)
+        end = int(kw.get("start_ts", raid.start_ts) + keep * 3600)
+        await inter.response.send_message(f"Saved. Channels get deleted <t:{end}:F> (<t:{end}:R>).", ephemeral=True)
         await self.refresh(raid.id)
         await self.refresh_panel(raid.guild_id)
         if "start_ts" in kw and raid.chat_id:
@@ -295,18 +301,10 @@ class RaidBot(discord.Client):
                     continue
                 if raid.chat_id and not guild.get_channel(raid.chat_id):  # someone deleted the raid channel
                     await self.end_raid(raid, "raid channel deleted")
+                elif core.should_end(raid, now):
+                    await self.end_raid(raid, f"{core.fmt_hours(raid.keep_hours)}h after the start")
                 elif core.should_open(raid, now, self.cfg):
                     await self.open_voice(raid)
-                elif raid.state == "live":
-                    voice = guild.get_channel(raid.voice_id)
-                    if voice is None:
-                        await self.end_raid(raid, "voice channel deleted")
-                        continue
-                    occupied = any(not getattr(guild.get_member(uid), "bot", False) for uid in voice.voice_states)
-                    if occupied:
-                        self.store.update(raid.id, last_seen=now)
-                    elif reason := core.should_end(raid, now, occupied, self.cfg):
-                        await self.end_raid(raid, reason)
             except Exception:
                 log.exception("raid %s", raid.id)
 

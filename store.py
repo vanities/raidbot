@@ -8,13 +8,13 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS raids(
   id INTEGER PRIMARY KEY, guild_id INTEGER, title TEXT, start_ts INTEGER, size INTEGER, note TEXT,
   channel_id INTEGER, message_id INTEGER, chat_id INTEGER, voice_id INTEGER, creator_id INTEGER,
-  state TEXT DEFAULT 'open', last_seen REAL, created REAL);
+  state TEXT DEFAULT 'open', keep_hours REAL DEFAULT 4, created REAL);
 CREATE TABLE IF NOT EXISTS signups(
   raid_id INTEGER, user_id INTEGER, role TEXT, cls TEXT, status TEXT, ts REAL, PRIMARY KEY(raid_id, user_id));
 CREATE TABLE IF NOT EXISTS panels(guild_id INTEGER PRIMARY KEY, channel_id INTEGER, message_id INTEGER);
 """
 RAID_COLS = ["id", "guild_id", "title", "start_ts", "size", "note", "channel_id", "message_id", "chat_id",
-             "voice_id", "creator_id", "state", "last_seen"]
+             "voice_id", "creator_id", "state", "keep_hours"]
 
 
 class Store:
@@ -23,9 +23,10 @@ class Store:
         self.db.executescript(SCHEMA)
 
     # raids
-    def create(self, guild_id, title, start_ts, size, note, creator_id):
-        cur = self.db.execute("INSERT INTO raids(guild_id,title,start_ts,size,note,creator_id,created) VALUES(?,?,?,?,?,?,?)",
-                              (guild_id, title, start_ts, size, note or "", creator_id, time.time()))
+    def create(self, guild_id, title, start_ts, size, note, creator_id, keep_hours=4.0):
+        cur = self.db.execute("INSERT INTO raids(guild_id,title,start_ts,size,note,creator_id,keep_hours,created) "
+                              "VALUES(?,?,?,?,?,?,?,?)",
+                              (guild_id, title, start_ts, size, note or "", creator_id, keep_hours, time.time()))
         return cur.lastrowid
 
     def update(self, rid, **kw):

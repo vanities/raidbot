@@ -20,8 +20,7 @@ class Config:
     tz: str = "UTC"               # times typed in the Create raid form are read in this zone (Discord shows everyone their own)
     category: str = "Raids"       # raid chat + voice channels go in this category (made if missing)
     lead_min: int = 15            # voice opens and sign-ups get pinged this long before the start
-    grace_min: int = 15           # after the start, voice empty this long -> raid over, everything deleted
-    noshow_min: int = 120         # nobody ever joined voice by start + this -> deleted anyway
+    keep_hours: float = 4.0       # default for the form's "delete channels after" box (hours after the start)
     officer_role: str = ""        # besides Manage Events / Admin, members with this role can create and manage raids
 
     @classmethod
@@ -138,7 +137,7 @@ class Raid:
     voice_id: int | None = None
     creator_id: int | None = None
     state: str = "open"      # open -> live (voice up) -> done
-    last_seen: float | None = None   # last time someone was in the raid voice channel
+    keep_hours: float = 4.0  # the raid's channels are deleted this long after the start
     signups: list = field(default_factory=list)
 
 
@@ -186,8 +185,8 @@ def render(raid, cfg):
     if raid.state == "live" and raid.voice_id:
         desc.append(f"\n🔊 **Voice is open:** <#{raid.voice_id}>")
     else:
-        desc.append(f"\n-# Voice opens {cfg.lead_min} min before the start and pings everyone signed up. "
-                    "This channel and the voice channel are deleted after the raid.")
+        desc.append(f"\n-# Voice opens {cfg.lead_min} min before the start and pings everyone signed up.")
+    desc.append(f"-# This channel and the voice channel are deleted <t:{end_ts(raid)}:R>.")
     out = []
     for r in ROLES:
         out += _fields(f"{ROLE_ICON[r]} {ROLES[r]} ({len(g[r])})", [_line(s) for s in g[r]])
@@ -221,22 +220,35 @@ def chunks(prefix, ids, limit=2000):
 
 # ---------------------------------------------------------------- timing
 
+def end_ts(raid):
+    return int(raid.start_ts + raid.keep_hours * 3600)
+
+
+def should_end(raid, now):
+    """Channels come down a fixed time after the start (set per raid in the form)."""
+    return raid.state != "done" and now >= end_ts(raid)
+
+
 def should_open(raid, now, cfg):
-    return raid.state == "open" and now >= raid.start_ts - cfg.lead_min * 60
+    return raid.state == "open" and now >= raid.start_ts - cfg.lead_min * 60 and not should_end(raid, now)
 
 
-def should_end(raid, now, occupied, cfg):
-    """Called while the voice channel is up. -> reason string, or None to keep it.
-    Emptiness only counts from the start time, so people hopping in early and leaving doesn't end the raid."""
-    if raid.state != "live" or occupied:
-        return None
-    if raid.last_seen is not None:
-        if now - max(raid.last_seen, raid.start_ts) >= cfg.grace_min * 60:
-            return "voice empty"
-        return None
-    if now >= raid.start_ts + cfg.noshow_min * 60:
-        return "nobody joined voice"
-    return None
+def parse_hours(text, default):
+    """The form's 'delete channels after (hours)' box: blank = default, '4', '3.5', '2h', '90m'."""
+    s = text.strip().lower().replace(" ", "")
+    if not s:
+        return default
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)(h|hr|hrs|hours?|m|min|mins|minutes?)?", s)
+    if not m:
+        raise ValueError(f"I couldn't read `{text}` as hours - try `4`, `3.5` or `90m`.")
+    h = float(m[1]) / (60 if m[2] and m[2].startswith("m") else 1)
+    if not 0.5 <= h <= 24:
+        raise ValueError("Channels can stay up between 30 minutes and 24 hours after the start.")
+    return h
+
+
+def fmt_hours(h):
+    return f"{h:g}"
 
 
 def panel_text(raids, cfg):

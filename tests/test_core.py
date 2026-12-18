@@ -85,6 +85,7 @@ class Roster(unittest.TestCase):
         self.assertIn("<t:1000000:F>", desc)
         self.assertIn("1/1", desc)
         self.assertIn("Bring fire resist", desc)
+        self.assertIn(f"deleted <t:{1_000_000 + 4 * 3600}:R>", desc)
         names = dict(fields)
         self.assertEqual(names["⚔️ DPS (1)"], "<@1> Mage")
         self.assertEqual(names["Bench (1)"], "<@2> ⚔️ Rogue")
@@ -115,27 +116,33 @@ class Roster(unittest.TestCase):
 
 
 class Timing(unittest.TestCase):
-    cfg = Config(lead_min=15, grace_min=15, noshow_min=120)
+    cfg = Config(lead_min=15)
     S = 1_000_000
 
     def test_open(self):
         self.assertFalse(core.should_open(raid(), self.S - 16 * 60, self.cfg))
         self.assertTrue(core.should_open(raid(), self.S - 15 * 60, self.cfg))
         self.assertFalse(core.should_open(raid(state="live"), self.S, self.cfg))
+        self.assertFalse(core.should_open(raid(keep_hours=4), self.S + 5 * 3600, self.cfg),
+                         "bot was down through the whole raid: don't open voice, just clean up")
 
     def test_end(self):
-        live = dict(state="live", voice_id=7)
-        self.assertIsNone(core.should_end(raid(**live, last_seen=self.S + 3600), self.S + 7200, True, self.cfg), "occupied")
-        self.assertIsNone(core.should_end(raid(**live, last_seen=self.S + 3600), self.S + 3600 + 14 * 60, False, self.cfg))
-        self.assertEqual(core.should_end(raid(**live, last_seen=self.S + 3600), self.S + 3600 + 15 * 60, False, self.cfg),
-                         "voice empty")
-        # people hopped in early and left before the start: the grace counts from the start
-        self.assertIsNone(core.should_end(raid(**live, last_seen=self.S - 600), self.S + 10 * 60, False, self.cfg))
-        self.assertEqual(core.should_end(raid(**live, last_seen=self.S - 600), self.S + 15 * 60, False, self.cfg), "voice empty")
-        # nobody ever came
-        self.assertIsNone(core.should_end(raid(**live), self.S + 119 * 60, False, self.cfg))
-        self.assertEqual(core.should_end(raid(**live), self.S + 120 * 60, False, self.cfg), "nobody joined voice")
-        self.assertIsNone(core.should_end(raid(), self.S + 9999, False, self.cfg), "not open yet")
+        r = raid(state="live", voice_id=7, keep_hours=3.5)
+        self.assertEqual(core.end_ts(r), self.S + 3.5 * 3600)
+        self.assertFalse(core.should_end(r, self.S + 3.5 * 3600 - 1))
+        self.assertTrue(core.should_end(r, self.S + 3.5 * 3600))
+        self.assertTrue(core.should_end(raid(keep_hours=1), self.S + 3600), "voice never opened: still cleaned up")
+        self.assertFalse(core.should_end(raid(state="done", keep_hours=1), self.S + 9999))
+
+    def test_parse_hours(self):
+        for text, want in {"": 4.0, "4": 4.0, "3.5": 3.5, "2h": 2.0, "2 hours": 2.0, "90m": 1.5, "30 min": 0.5}.items():
+            with self.subTest(text=text):
+                self.assertEqual(core.parse_hours(text, 4.0), want)
+        for bad in ["soon", "10m", "25", "-1", "4h30"]:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                core.parse_hours(bad, 4.0)
+        self.assertEqual(core.fmt_hours(4.0), "4")
+        self.assertEqual(core.fmt_hours(3.5), "3.5")
 
 
 class ConfigLoad(unittest.TestCase):
@@ -156,12 +163,13 @@ class ConfigLoad(unittest.TestCase):
 class StoreTest(unittest.TestCase):
     def setUp(self):
         self.s = Store(":memory:")
-        self.rid = self.s.create(9, "Hyjal", 1_000_000, 25, "note", 42)
+        self.rid = self.s.create(9, "Hyjal", 1_000_000, 25, "note", 42, 3.5)
 
     def test_raid_roundtrip(self):
         self.s.update(self.rid, chat_id=5, message_id=6)
         r = self.s.get(self.rid)
         self.assertEqual((r.title, r.size, r.note, r.chat_id, r.creator_id, r.state), ("Hyjal", 25, "note", 5, 42, "open"))
+        self.assertEqual(r.keep_hours, 3.5)
         self.assertEqual(self.s.by_chat(5).id, self.rid)
         self.assertEqual([x.id for x in self.s.active(9)], [self.rid])
         self.assertEqual(self.s.active(8), [])
