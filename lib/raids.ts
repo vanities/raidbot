@@ -37,28 +37,40 @@ export const manageComponents = (r: Raid) => [row(
 const label = (text: string, component: object, description?: string) =>
   ({ type: 18, label: text, ...(description ? { description: description.slice(0, 100) } : {}), component });
 
-/** The Create / Edit raid form. Day, time and how long to keep the channels are dropdowns; hints name the zone.
- *  `tz` is the officer's own time zone when known (`own`), else the server's. */
-export function raidModal(s: Settings, nowMs: number, r?: Raid, tz = s.tz, own = false) {
+const zoneLine = (tz: string, own: boolean, nowMs: number) => own
+  ? `Your time: ${C.zoneHint(tz, nowMs)}`
+  : `Server time: ${C.zoneHint(tz, nowMs)}. Log in to the website once to use your own time zone.`;
+
+/** Step 1: which day, AM or PM. `tz` is the officer's own zone when known (`own`), else the server's. */
+export function halfDayPicker(s: Settings, nowMs: number, tz: string, own: boolean, r?: Raid) {
   const cur = r ? C.localParts(r.startTs, tz) : undefined;
-  const zone = C.zoneName(tz, nowMs);
-  const whose = own ? "Your time" : "Server time";
-  const start = cur?.time && /:(00|30)$/.test(cur.time) ? cur.time : C.defaultStart(s, tz, nowMs);
+  const pick = cur ? `${cur.day}|${Number(cur.time.slice(0, 2)) >= 12 ? "PM" : "AM"}` : undefined;
   return {
-    custom_id: r ? `rbm:${r.id}` : "rbm:new",
-    title: r ? "Edit raid" : "Create raid",
+    content: `📅 **${r ? `Edit ${r.title}` : "Create raid"}** - which day?\n-# ${zoneLine(tz, own, nowMs)}`,
+    components: [row({ type: 3, custom_id: r ? `rb:${r.id}:editday` : "rb:newday", placeholder: "Pick the day",
+                       options: C.halfDayOptions(s, nowMs, tz, pick) })],
+  };
+}
+
+/** Step 2: the form. Its start-time dropdown has only the chosen half-day's times that are still ahead. */
+export function raidModal(s: Settings, nowMs: number, day: string, half: C.Half, tz: string, own: boolean, r?: Raid) {
+  const cur = r ? C.localParts(r.startTs, tz) : undefined;
+  const title = `${r ? "Edit raid" : "Create raid"} · ${DateTime.fromISO(day).toFormat("ccc LLL d")} ${half}`;
+  return {
+    custom_id: r ? `rbm:${r.id}:${day}:${half}` : `rbm:new:${day}:${half}`,
+    title: title.slice(0, 45),
     components: [
       label("Raid name", { type: 4, custom_id: "title", style: 1, max_length: 80, placeholder: "Hyjal Summit",
                            ...(r ? { value: r.title } : {}) },
-            "Names the channels: #hyjal-summit-dec-19 and 🔊 Hyjal Summit"),
-      label("Day", { type: 3, custom_id: "day", options: C.dayOptions(s, nowMs, cur?.day, tz) },
-            `${whose}: ${C.zoneHint(tz, nowMs)}`),
-      label("Start time", { type: 3, custom_id: "time", options: C.clockOptions(start) },
-            own ? `${zone} (your time zone, from the website)`
-                : `${zone}. Log in to the website once to get your own time zone here.`),
-      label("AM or PM", { type: 3, custom_id: "ampm", options: C.ampmOptions(start) }),
+            `"Hyjal Summit" → #hyjal-summit-${DateTime.fromISO(day).toFormat("LLL-d").toLowerCase()} `
+              + "(lowercase, spaces → dashes) + 🔊 Hyjal Summit"),
+      label("Start time", { type: 3, custom_id: "time",
+                            options: C.startOptions(s, day, half, tz, nowMs, cur?.day === day ? cur.time : undefined) },
+            `${own ? "Your time" : "Server time"}: ${C.zoneHint(tz, nowMs)}`),   // labels max 100 characters
       label("Delete the raid's channels", { type: 3, custom_id: "keep", options: C.keepOptions(s, r?.keepHours) },
             "The raid's chat channel and voice channel"),
+      label("Note (optional)", { type: 4, custom_id: "note", style: 2, max_length: 400, required: false,
+                                 ...(r?.note ? { value: r.note } : {}) }, "Shown on the sign-up"),
     ],
   };
 }

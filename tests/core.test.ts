@@ -18,7 +18,7 @@ describe("settings", () => {
     expect(s.keepHours).toBe(1.5);             // 5 isn't a choice and there's no 4 -> first
     expect(s.defaultTime).toBe("19:30");
     expect(C.normalize({ defaultTime: "7:15 PM" }).defaultTime).toBe("20:00");     // not a half hour -> default
-    expect(s.daysAhead).toBe(14);
+    expect(s.daysAhead).toBe(12);                       // capped: 2 halves a day in a 25-choice menu
     expect(s.defaultSize).toBe(25);
     expect(s.officerRoles).toEqual(["12345"]);
     expect(s.allowManageEvents).toBe(false);
@@ -39,37 +39,37 @@ describe("settings", () => {
 });
 
 describe("the form", () => {
-  it("offers the next days in the server's zone", () => {
-    const days = C.dayOptions(S, NOW);
-    expect(days).toHaveLength(14);
-    expect(days[0]).toMatchObject({ value: "2026-12-18", label: "Fri Dec 18", description: "today", default: true });
-    expect(days[1]).toMatchObject({ value: "2026-12-19", description: "tomorrow" });
-    // 11pm UTC on the 18th is still the 18th in Chicago... and 3am UTC on the 19th is the 18th too
-    const lateUtc = DateTime.fromISO("2026-12-19T03:00:00Z").toMillis();
-    expect(C.dayOptions(S, lateUtc)[0].value).toBe("2026-12-18");
+  it("step 1 offers half-days, skipping the ones already over", () => {
+    const opts = C.halfDayOptions(S, NOW, TZ);                // Fri 3pm Central
+    expect(opts[0]).toMatchObject({ value: "2026-12-18|PM", label: "Today, Fri Dec 18 · PM", default: true });
+    expect(opts.some((o) => o.value === "2026-12-18|AM")).toBe(false);   // this morning is over
+    expect(opts[1]).toMatchObject({ value: "2026-12-19|AM", label: "Tomorrow, Sat Dec 19 · AM" });
+    expect(opts[3].label).toBe("Sunday Dec 20 · AM");
+    expect(opts).toHaveLength(23);                            // 12 days x 2 halves, minus this morning
+    expect(opts.every((o) => o.description)).toBe(true);
+    // 11:45pm: today's PM still has nothing ahead, so it's gone too; the default moves to tomorrow PM
+    const late = DateTime.fromISO("2026-12-18T23:45", { zone: TZ }).toMillis();
+    const lateOpts = C.halfDayOptions(S, late, TZ);
+    expect(lateOpts[0].value).toBe("2026-12-19|AM");
+    expect(lateOpts.find((o) => o.default)?.value).toBe("2026-12-19|PM");
+    // editing: the raid's own half-day is pre-picked
+    expect(C.halfDayOptions(S, NOW, TZ, "2026-12-20|AM").find((o) => o.default)?.value).toBe("2026-12-20|AM");
+    // days are in the officer's zone: 11:30pm Eastern on the 18th is still the 18th for them
+    expect(C.halfDayOptions(S, DateTime.fromISO("2026-12-19T04:15:00Z").toMillis(), "America/New_York")[0].value)
+      .toBe("2026-12-18|PM");
   });
 
-  it("keeps an edited raid's day even if it's not in the list", () => {
-    expect(C.dayOptions(S, NOW, "2027-03-01")[0]).toMatchObject({ value: "2027-03-01", default: true });
-  });
-
-  it("start time: every half hour + AM/PM", () => {
-    expect(C.HALF_HOURS).toHaveLength(24);
-    expect(C.HALF_HOURS.slice(0, 3)).toEqual(["12:00", "12:30", "1:00"]);
-    expect(C.HALF_HOURS.at(-1)).toBe("11:30");
-    expect(C.split12("20:00")).toEqual({ clock: "8:00", ampm: "PM" });
-    expect(C.split12("00:30")).toEqual({ clock: "12:30", ampm: "AM" });
-    expect(C.split12("12:00")).toEqual({ clock: "12:00", ampm: "PM" });
-    expect(C.join12("8:00", "PM")).toBe("20:00");
-    expect(C.join12("12:00", "AM")).toBe("00:00");
-    expect(C.join12("12:30", "PM")).toBe("12:30");
-    expect(C.join12("8:15", "PM")).toBeNull();
-    expect(C.join12("8:00", "XM")).toBeNull();
-    for (const t of C.HALF_HOURS) for (const ap of ["AM", "PM"]) {          // every choice round-trips
-      expect(C.split12(C.join12(t, ap)!)).toEqual({ clock: t, ampm: ap });
-    }
-    expect(C.clockOptions("20:00").find((o) => o.default)?.value).toBe("8:00");
-    expect(C.ampmOptions("20:00").find((o) => o.default)?.value).toBe("PM");
+  it("step 2 shows only the times still ahead", () => {
+    const today = C.startOptions(S, "2026-12-18", "PM", TZ, NOW);
+    expect(today[0]).toEqual({ value: "15:30", label: "3:30 PM" });          // 3:00 PM is now, so it's not offered
+    expect(today.at(-1)?.value).toBe("23:30");
+    expect(today).toHaveLength(17);
+    expect(today.find((o) => o.default)?.value).toBe("20:00");              // the pre-picked start
+    const tomorrowAm = C.startOptions(S, "2026-12-19", "AM", TZ, NOW);
+    expect(tomorrowAm).toHaveLength(24);
+    expect(tomorrowAm[0]).toMatchObject({ value: "00:00", label: "12:00 AM", default: true });   // 8pm isn't in AM
+    expect(C.startOptions(S, "2026-12-19", "PM", TZ, NOW, "21:30").find((o) => o.default)?.value).toBe("21:30");
+    expect(C.timesFor("2026-12-17", "PM", TZ, NOW)).toEqual([]);              // yesterday
   });
 
   it("hours dropdown", () => {
@@ -83,8 +83,6 @@ describe("the form", () => {
     expect(C.defaultStart(S, TZ, NOW)).toBe("20:00");
     expect(C.defaultStart(S, "America/New_York", NOW)).toBe("21:00");      // 8pm Central = 9pm Eastern
     expect(C.defaultStart(S, "Asia/Kolkata", NOW)).toBe("07:30");          // 7:30am next day there (+11:30)
-    expect(C.dayOptions(S, DateTime.fromISO("2026-12-19T04:30:00Z").toMillis(), undefined, "America/New_York")[0].value)
-      .toBe("2026-12-18");                                                   // 11:30pm Eastern is still the 18th there
   });
 
   it("says what time zone and what time it is there", () => {

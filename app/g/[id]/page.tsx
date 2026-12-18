@@ -83,8 +83,8 @@ export default async function GuildPage({ params }: { params: Promise<{ id: stri
             <select name="defaultTime" defaultValue={s.defaultTime}>
               {TIMES.map((t) => <option key={t} value={t}>{time12(t)}</option>)}
             </select>
-            <span className="hint">Server time. The Create raid form offers every half hour (with AM/PM) and starts on this,
-              shown in each officer&apos;s own time zone once they&apos;ve logged in here.</span></label>
+            <span className="hint">Server time. Create raid asks for the day (AM or PM half) first, then offers every half
+              hour still ahead, starting on this one - in each officer&apos;s own time zone once they&apos;ve logged in here.</span></label>
 
           <div className="field"><span>&quot;Delete the raid&apos;s channels&quot; choices (hours after the start) <CheckAll name="keep" /></span>
             <div className="grid">{[...new Set([...KEEP, ...s.keepChoices])].sort((a, b) => a - b).map((h) => (
@@ -102,7 +102,7 @@ export default async function GuildPage({ params }: { params: Promise<{ id: stri
               </select></label>
             <label className="field"><span>Days to pick from</span>
               <select name="daysAhead" defaultValue={String(s.daysAhead)}>
-                {[7, 10, 14, 21, 25].map((n) => <option key={n} value={n}>next {n} days</option>)}
+                {[3, 5, 7, 10, 12].map((n) => <option key={n} value={n}>next {n} days</option>)}
               </select></label>
             <label className="field"><span>Raid size</span>
               <input name="defaultSize" type="number" min={1} max={80} placeholder="no cap" defaultValue={s.defaultSize ?? ""} />
