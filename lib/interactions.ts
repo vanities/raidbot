@@ -2,7 +2,7 @@
 // within 3 seconds) and, for slow work like making channels, a job to finish after replying.
 import * as C from "./core";
 import { UserError } from "./core";
-import { canManage } from "./discord";
+import { canCreate, canManage } from "./discord";
 import * as R from "./raids";
 
 const EPH = 64;   // only the person who clicked sees the reply
@@ -20,9 +20,11 @@ export type Result = { body: object; after?: () => Promise<void> };
 
 const name = (i: Interaction) => i.member?.nick || i.member?.user.global_name || i.member?.user.username || "someone";
 
+/** Without `creatorId`: may create raids. With it: may manage that raid (its creator, or a manager). */
 export function isOfficer(i: Interaction, s: C.Settings, creatorId?: string) {
-  if (creatorId && i.member?.user.id === creatorId) return true;
-  return canManage(BigInt(i.member?.permissions ?? "0"), i.member?.roles ?? [], s);
+  const perms = BigInt(i.member?.permissions ?? "0"), roles = i.member?.roles ?? [];
+  if (creatorId === undefined) return canCreate(perms, roles, s);
+  return i.member?.user.id === creatorId || canManage(perms, roles, s);
 }
 
 /** A submitted form -> {custom_id: value}. Text boxes give a value, dropdowns give values[0]. */

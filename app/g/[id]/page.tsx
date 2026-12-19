@@ -21,7 +21,8 @@ const serverTime = (ts: number, s: Settings) => DateTime.fromSeconds(ts).setZone
 
 export default async function GuildPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { guild } = await requireGuild(id);
+  const { guild, session: me } = await requireGuild(id);
+  const boss = !!guild.manager;          // managers: settings + everyone's raids; creators: only their own raids
   const d = deps();
   await sweep(d, id).catch(() => undefined);   // catch up on anything the timer missed
   const [s, active, recent, panel, channels, roles] = await Promise.all([
@@ -52,12 +53,13 @@ export default async function GuildPage({ params }: { params: Promise<{ id: stri
         {active.length === 0 ? <p className="muted">None yet - officers click <b>Create raid</b> on the panel in Discord.</p> : (
           <table>
             <thead><tr><th>Raid</th><th>Starts</th><th>Signed up</th><th>Channels deleted</th><th /></tr></thead>
-            <tbody>{active.map((r) => <RaidRow key={r.id} r={r} s={s} guildId={id} />)}</tbody>
+            <tbody>{active.map((r) => <RaidRow key={r.id} r={r} s={s} guildId={id} canEdit={boss || r.creatorId === me.uid} />)}</tbody>
           </table>
         )}
       </div>
 
-      <div className="card">
+      {!boss && <p className="muted small">You can change the raids you created. Settings are for officers.</p>}
+      {boss && <><div className="card">
         <h2>Raid panel</h2>
         <p className="small muted">The <b>Create raid</b> button and the list of upcoming raids. Put it in an officers-only
           channel. {panel ? <>Now in <a href={`https://discord.com/channels/${id}/${panel.channelId}`}>
@@ -115,14 +117,19 @@ export default async function GuildPage({ params }: { params: Promise<{ id: stri
 
           <div className="row">
           </div>
+          <div className="field"><span>Who can manage every raid <CheckAll name="managers" /></span>
+            <div className="grid">{managerRoles.map((r) => (
+              <label key={r.id}><input type="checkbox" name="managers" value={r.id} defaultChecked={s.managerRoles.includes(r.id)} /> {r.name}</label>
+            ))}</div>
+            <span className="hint">Can edit, end and repeat anyone&apos;s raid, and change these settings. Admins and Manage Server always can.</span></div>
           <div className="field"><span>Who can create raids <CheckAll name="roles" /></span>
             <div className="grid">{managerRoles.map((r) => (
               <label key={r.id}><input type="checkbox" name="roles" value={r.id} defaultChecked={s.officerRoles.includes(r.id)} /> {r.name}</label>
             ))}</div>
             <label style={{ display: "block", marginTop: 8 }}><input type="checkbox" name="allowManageEvents"
               defaultChecked={s.allowManageEvents} /> Also anyone with the <b>Manage Events</b> permission</label>
-            <span className="hint">These people get the Create raid button and this website. Admins and Manage Server
-              always can (so nobody gets locked out), and whoever created a raid can edit or end it.</span></div>
+            <span className="hint">These people get the Create raid button, and can edit or end only the raids they created
+              (here and in Discord). Managers above can always create too.</span></div>
           <div className="row">
             <label className="field"><span>Raid channels go in</span>
               <select name="categoryId" defaultValue={s.categoryId}>
@@ -136,7 +143,7 @@ export default async function GuildPage({ params }: { params: Promise<{ id: stri
           </div>
           <button className="btn">Save settings</button>
         </form>
-      </div>
+      </div></>}
 
       <div className="card">
         <h2>Past raids</h2>
@@ -155,7 +162,7 @@ export default async function GuildPage({ params }: { params: Promise<{ id: stri
   );
 }
 
-function RaidRow({ r, s, guildId }: { r: Raid; s: Settings; guildId: string }) {
+function RaidRow({ r, s, guildId, canEdit }: { r: Raid; s: Settings; guildId: string; canEdit: boolean }) {
   const g = split(r.signups, r.size);
   const n = g.tank.length + g.heal.length + g.melee.length + g.ranged.length;
   return (
@@ -165,7 +172,7 @@ function RaidRow({ r, s, guildId }: { r: Raid; s: Settings; guildId: string }) {
       <td>{serverTime(r.startTs, s)}<br /><LocalTime ts={r.startTs} /></td>
       <td>{(Object.keys(ROLES) as Role[]).map((k) => `${ROLE_ICON[k]} ${g[k].length}`).join("  ")}<br />
         <Roster r={r} label={`${n}${r.size ? `/${r.size}` : ""} in, ${g.tentative.length} tentative`} />
-        <form action={updateRaidAction.bind(null, guildId, r.id)} className="small" style={{ marginTop: 6 }}>
+        {canEdit ? <form action={updateRaidAction.bind(null, guildId, r.id)} className="small" style={{ marginTop: 6 }}>
           <div className="row">size <input name="size" type="number" min={1} max={80} placeholder="no cap"
             defaultValue={r.size ?? ""} style={{ width: 80 }} /></div>
           <div className="row">delete channels <select name="keepHours" defaultValue={String(r.keepHours)}>
@@ -177,11 +184,11 @@ function RaidRow({ r, s, guildId }: { r: Raid; s: Settings; guildId: string }) {
           <label><input type="checkbox" name="skipNext" defaultChecked={r.skipNext} /> skip next week</label></div>
           <RaidNote note={r.note} />
           <button className="btn gray small">Save</button>
-        </form></td>
+        </form> : null}</td>
       <td>{serverTime(endTs(r), s)}<br /><span className="muted small">{fmtHours(r.keepHours)}h after the start</span></td>
-      <td><form action={endRaidAction.bind(null, guildId, r.id)}>
+      <td>{canEdit && <form action={endRaidAction.bind(null, guildId, r.id)}>
         <button className="btn red small" title={r.repeat === "none" ? "Deletes the raid's chat and voice channels now"
-          : "Deletes this week's channels now and posts next week's"}>End now</button></form></td>
+          : "Deletes this week's channels now and posts next week's"}>End now</button></form>}</td>
     </tr>
   );
 }

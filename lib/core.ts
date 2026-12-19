@@ -61,7 +61,8 @@ export type Settings = {
   defaultTime: string;     // the form's pre-picked start time, "HH:MM" 24h, server time
   daysAhead: number;       // how many days the form's Day dropdown offers (max 25)
   defaultSize: number | null;  // raid size; sign-ups past it go to the bench (null = no cap)
-  officerRoles: string[];  // role ids that may create and manage raids (Admin / Manage Server always can)
+  officerRoles: string[];  // role ids that may create raids (and edit/end the ones they made)
+  managerRoles: string[];  // role ids that may edit/end anyone's raid and change settings (Admin / Manage Server always can)
   allowManageEvents: boolean;  // also anyone with the Manage Events permission
   confirm: boolean;        // after Create/Edit, show the officer a "✅ Created" message (off: the form just closes)
   categoryId: string;      // raid channels go in this category (picked on the website)
@@ -83,6 +84,7 @@ export const DEFAULTS: Settings = {
   daysAhead: 14,
   defaultSize: null,
   officerRoles: [],
+  managerRoles: [],
   allowManageEvents: true,
   confirm: false,
   categoryId: "",
@@ -98,7 +100,7 @@ const num = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" &
 export function normalize(raw: Partial<Record<keyof Settings | "officerRole", unknown>> | null | undefined): Settings {
   const r = raw ?? {};
   const s: Settings = { ...DEFAULTS, keepChoices: [...DEFAULTS.keepChoices], instances: [...DEFAULTS.instances],
-                        officerRoles: [] };
+                        officerRoles: [], managerRoles: [] };
   if (validTz(r.tz)) s.tz = r.tz;
   const lead = num(r.leadMin);
   if (Number.isInteger(lead) && lead >= 0 && lead <= 120) s.leadMin = lead;
@@ -121,7 +123,10 @@ export function normalize(raw: Partial<Record<keyof Settings | "officerRole", un
   const size = num(r.defaultSize);
   s.defaultSize = Number.isInteger(size) && size >= 1 && size <= 80 ? size : null;
   const roles = Array.isArray(r.officerRoles) ? r.officerRoles : r.officerRole ? [r.officerRole] : [];   // old: one role
-  s.officerRoles = [...new Set(roles.filter((x): x is string => typeof x === "string" && /^\d{1,25}$/.test(x)))].slice(0, 25);
+  const ids = (xs: unknown[]) => [...new Set(xs.filter((x): x is string => typeof x === "string" && /^\d{1,25}$/.test(x)))].slice(0, 25);
+  s.officerRoles = ids(roles);
+  // saved before managers were separate: the creator roles were the managers too
+  s.managerRoles = Array.isArray(r.managerRoles) ? ids(r.managerRoles) : [...s.officerRoles];
   if (typeof r.allowManageEvents === "boolean") s.allowManageEvents = r.allowManageEvents;
   if (typeof r.confirm === "boolean") s.confirm = r.confirm;
   if (typeof r.category === "string" && r.category.trim()) s.category = r.category.trim().slice(0, 100);

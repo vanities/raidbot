@@ -24,6 +24,10 @@ describe("settings", () => {
     expect(s.allowManageEvents).toBe(false);
     expect(C.normalize({}).allowManageEvents).toBe(true);
     expect(C.normalize({ officerRole: "777" }).officerRoles).toEqual(["777"]);   // older single-role setting
+    // saved before managers were separate: creators were managers too; once set, they're kept apart
+    expect(C.normalize({ officerRoles: ["1", "2"] }).managerRoles).toEqual(["1", "2"]);
+    expect(C.normalize({ officerRoles: ["1", "2", "3"], managerRoles: ["1"] }).managerRoles).toEqual(["1"]);
+    expect(C.normalize({ officerRoles: ["1"], managerRoles: [] }).managerRoles).toEqual([]);
     expect(s.category).toBe("Raid Night");
     expect(C.normalize({ officerRoles: ["<@&1> drop table"] }).officerRoles).toEqual([]);
     expect(C.normalize({ defaultSize: "" }).defaultSize).toBeNull();

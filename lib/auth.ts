@@ -1,9 +1,9 @@
 // "Log in with Discord" for the website, and a signed session cookie. Officers only: at login we check, for every
 // server the bot is in, whether this person has Manage Events / Manage Server / Admin or the server's officer role.
-import { API, canManage, Discord } from "./discord";
+import { API, canCreate, canManage, Discord } from "./discord";
 import type { Store } from "./store";
 
-export type Guild = { id: string; name: string; icon: string | null };
+export type Guild = { id: string; name: string; icon: string | null; manager?: boolean };   // manager: settings + all raids
 export type Session = { uid: string; name: string; avatar: string | null; guilds: Guild[]; exp: number };
 
 export const SESSION_COOKIE = "rb_session";
@@ -74,13 +74,12 @@ export async function login(code: string, o: { clientId: string; clientSecret: s
   for (const g of theirs.filter((g) => botIn.has(g.id))) {
     const p = BigInt(g.permissions);
     const s = await o.store.settings(g.id);
-    let ok = canManage(p, [], s);
-    if (!ok && s.officerRoles.length) {
-      const roles = (await get<{ roles: string[] }>(`/users/@me/guilds/${g.id}/member`)
+    let roles: string[] = [];
+    if (!canManage(p, [], s) && (s.officerRoles.length || s.managerRoles.length)) {
+      roles = (await get<{ roles: string[] }>(`/users/@me/guilds/${g.id}/member`)
         .catch(() => ({ roles: [] as string[] }))).roles;
-      ok = canManage(p, roles, s);
     }
-    if (ok) guilds.push({ id: g.id, name: g.name, icon: g.icon });
+    if (canCreate(p, roles, s)) guilds.push({ id: g.id, name: g.name, icon: g.icon, manager: canManage(p, roles, s) });
   }
   return { uid: me.id, name: me.global_name || me.username, avatar: me.avatar, guilds,
            exp: o.nowS + SESSION_HOURS * 3600 };

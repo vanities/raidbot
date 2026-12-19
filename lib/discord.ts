@@ -8,11 +8,16 @@ export const PERM = { ADMIN: 1n << 3n, MANAGE_GUILD: 1n << 5n, MANAGE_EVENTS: 1n
 
 /** Who may create and manage raids and use the website: Admin / Manage Server always (so nobody gets locked out),
  *  Manage Events if the server allows it, and anyone with one of the server's raid-manager roles. */
-export function canManage(perms: bigint, roles: string[], s: { officerRoles: string[]; allowManageEvents: boolean }) {
+type Who = { officerRoles: string[]; managerRoles: string[]; allowManageEvents: boolean };
+/** May edit/end anyone's raid and change settings: Admin, Manage Server, (Manage Events if allowed), manager roles. */
+export function canManage(perms: bigint, roles: string[], s: Who) {
   if (perms & (PERM.ADMIN | PERM.MANAGE_GUILD)) return true;
   if (s.allowManageEvents && perms & PERM.MANAGE_EVENTS) return true;
-  return roles.some((r) => s.officerRoles.includes(r));
+  return roles.some((r) => s.managerRoles.includes(r));
 }
+/** May create raids (and edit/end their own): managers, plus the creator roles. */
+export const canCreate = (perms: bigint, roles: string[], s: Who) =>
+  canManage(perms, roles, s) || roles.some((r) => s.officerRoles.includes(r));
 
 export const inviteUrl = (appId: string) =>
   `https://discord.com/oauth2/authorize?client_id=${appId}&scope=bot&permissions=${BOT_PERMS}`;

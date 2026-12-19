@@ -9,13 +9,13 @@ import { requireGuild } from "@/lib/session";
 const all = (f: FormData, k: string) => f.getAll(k).map(String);
 
 export async function saveSettings(guildId: string, f: FormData) {
-  await requireGuild(guildId);
+  await requireGuild(guildId, true);
   const d = deps();
   await d.store.saveSettings(guildId, normalize({
     tz: f.get("tz"), leadMin: f.get("leadMin"), keepHours: f.get("keepHours"),
     instances: String(f.get("instances") ?? "").split("\n"),
     defaultTime: f.get("defaultTime"), daysAhead: f.get("daysAhead"), defaultSize: f.get("defaultSize"),
-    officerRoles: all(f, "roles"), allowManageEvents: f.get("allowManageEvents") === "on",
+    officerRoles: all(f, "roles"), managerRoles: all(f, "managers"), allowManageEvents: f.get("allowManageEvents") === "on",
     confirm: f.get("confirm") === "on",
     categoryId: f.get("categoryId"), category: f.get("category"),
   }));
@@ -24,7 +24,7 @@ export async function saveSettings(guildId: string, f: FormData) {
 }
 
 export async function postPanelAction(guildId: string, f: FormData) {
-  await requireGuild(guildId);
+  await requireGuild(guildId, true);
   const channel = String(f.get("channel") ?? "");
   if (!/^\d+$/.test(channel)) return;
   const d = deps();
@@ -33,11 +33,13 @@ export async function postPanelAction(guildId: string, f: FormData) {
   revalidatePath(`/g/${guildId}`);
 }
 
+/** The raid, if this person may change it: managers any raid, others only ones they created. */
 async function ownRaid(guildId: string, raidId: number) {
-  await requireGuild(guildId);
+  const { session, guild } = await requireGuild(guildId);
   const d = deps();
   const r = await d.store.get(raidId);
-  return r && r.guildId === guildId && r.state !== "done" ? { d, r } : null;
+  if (!r || r.guildId !== guildId || r.state === "done") return null;
+  return guild.manager || r.creatorId === session.uid ? { d, r } : null;
 }
 
 export async function endRaidAction(guildId: string, raidId: number) {

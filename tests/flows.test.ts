@@ -236,6 +236,31 @@ describe("signing up", () => {
   });
 });
 
+describe("who can do what", () => {
+  it("creator roles (Core) create and manage their own raids; only managers touch other people's", async () => {
+    const OFFICER = "111", CORE = "333";
+    await store.saveSettings(G, C.normalize({ tz: TZ, officerRoles: [OFFICER, CORE], managerRoles: [OFFICER],
+                                              allowManageEvents: false, confirm: true }));
+    const core1 = member("21", "0", [CORE]), core2 = member("22", "0", [CORE]), officer = member("23", "0", [OFFICER]);
+    expect((await run(press("rb:new", core1))).type).toBe(9);                       // Core can create
+    await run(submit("rbm:new", { inst: "Blackmaw Hold", title: "", day: "2026-12-19", time: "20:00" }, core1));
+    const [r] = await store.active(G);
+    expect(r.creatorId).toBe("21");
+    // another Core member can't edit, end, repeat or open voice on it
+    for (const a of ["manage", "edit", "end", "opennow", "skip"]) {
+      expect((await run(press(`rb:${r.id}:${a}`, core2))).data.content).toMatch(/Only officers/);
+    }
+    expect((await run(press(`rb:${r.id}:repeat`, core2, ["fresh"]))).data.content).toMatch(/Only officers/);
+    expect((await run(submit(`rbm:${r.id}`, { inst: "Blackmaw Hold", title: "mine now", day: "2026-12-19", time: "20:00" }, core2)))
+      .data.content).toMatch(/Only officers/);
+    // the creator can; so can an officer (manager)
+    expect(JSON.stringify((await run(press(`rb:${r.id}:manage`, core1))).data.components)).toContain(`rb:${r.id}:end`);
+    expect(JSON.stringify((await run(press(`rb:${r.id}:manage`, officer))).data.components)).toContain(`rb:${r.id}:end`);
+    // a member with neither role can't create
+    expect((await run(press("rb:new", member("24")))).data.content).toMatch(/Only officers/);
+  });
+});
+
 describe("weekly raids", () => {
   it("officer menu turns it on; when the raid ends next week's is posted once, fresh", async () => {
     const r = await createHyjal();
