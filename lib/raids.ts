@@ -20,8 +20,8 @@ export const panelComponents = () => [row(btn("rb:new", "Create raid", 3, "📅"
 export const signupComponents = (id: number) => [
   row(btn(`rb:${id}:tank`, "Tank", 1, "🛡️"), btn(`rb:${id}:heal`, "Healer", 3, "💚"),
       btn(`rb:${id}:melee`, "Melee", 4, "🗡️"), btn(`rb:${id}:ranged`, "Ranged", 4, "🏹")),
-  row(btn(`rb:${id}:tent`, "Tentative", 2, "❔"), btn(`rb:${id}:absent`, "Absent", 2, "✖️"),
-      btn(`rb:${id}:manage`, "Officers", 2, "⚙️")),
+  row(btn(`rb:${id}:late`, "Late", 2, "⏰"), btn(`rb:${id}:tent`, "Tentative", 2, "❔"),
+      btn(`rb:${id}:absent`, "Absent", 2, "✖️"), btn(`rb:${id}:manage`, "Officers", 2, "⚙️")),
 ];
 
 export const specSelect = (id: number, role: C.Role, current: string | null, icons: C.Icons) => [row({
@@ -56,6 +56,7 @@ export const manageComponents = (r: Raid) => [
   row(
   btn(`rb:${r.id}:edit`, "Edit", 2, "✏️"),
   ...(r.state === "open" ? [btn(`rb:${r.id}:opennow`, "Open voice now", 2, "🔊")] : []),
+  btn(`rb:${r.id}:extend`, "Keep channels 2h longer", 2, "⏳"),
   btn(`rb:${r.id}:end`, "End raid now (delete channels)", 4, "🏁"),
 ),
 ];
@@ -115,12 +116,12 @@ export async function bookJobs(d: Deps, r: Raid, s: Settings) {
 
 export type RaidInput = { title: string; startTs: number; keepHours: number; note: string };
 /** For next week's copy of a repeating raid. */
-type Rollover = { size: number | null; repeat: C.Repeat; carry: C.Signup[] };
+type Rollover = { size: number | null; repeat: C.Repeat; carry: C.Signup[]; quotas: C.Quotas };
 
 export async function createRaid(d: Deps, guildId: string, creatorId: string, input: RaidInput, roll?: Rollover) {
   const s = await d.store.settings(guildId);
   const id = await d.store.create({ guildId, creatorId, size: roll ? roll.size : s.defaultSize, ...input,
-                                    repeat: roll?.repeat ?? "none" });
+                                    repeat: roll?.repeat ?? "none", quotas: roll ? roll.quotas : s.quotas });
   for (const su of roll?.carry ?? []) {            // carried over in the same order as last week
     await d.store.setSignup(id, { userId: su.userId, name: su.name, role: su.role, cls: su.cls, status: su.status }, su.ts);
   }
@@ -139,6 +140,7 @@ export async function createRaid(d: Deps, guildId: string, creatorId: string, in
     await d.store.update(id, { messageId: msg.id });
     await d.discord.pin(chatId, msg.id).catch(() => undefined);   // nice to have, not required
     await bookJobs(d, r, s);
+    await syncEvent(d, (await d.store.get(id))!, s);
   } catch (e) {
     await d.store.remove(id);
     if (chatId) await d.discord.deleteChannel(chatId).catch(() => undefined);
@@ -168,11 +170,45 @@ export async function editRaid(d: Deps, r: Raid, input: RaidInput & { size?: num
   }
   await refreshSignup(d, r.id);
   await refreshPanel(d, r.guildId);
+  await syncEvent(d, fresh, s);
   if (timeChanged && fresh.chatId) {
     await d.discord.send(fresh.chatId, { content: `⏰ **Time changed:** now ${C.showTime(fresh.startTs, s)}` })
       .catch(() => undefined);
   }
   return fresh;
+}
+
+/** Keep the raid's Discord Scheduled Event in step (made if missing). Optional: the bot may lack Create Events. */
+export async function syncEvent(d: Deps, r: Raid, s: C.Settings) {
+  if (r.state === "done") return;
+  const iso = (t: number) => new Date(t * 1000).toISOString();
+  const chan = r.chatId ? `https://discord.com/channels/${r.guildId}/${r.chatId}` : "";
+  const body = {
+    name: r.title.slice(0, 100), privacy_level: 2, entity_type: 3,
+    entity_metadata: { location: `Sign up: #${C.channelName(r.title, r.startTs, s)}`.slice(0, 100) },
+    scheduled_start_time: iso(Math.max(r.startTs, d.nowS() + 60)), scheduled_end_time: iso(C.endTs(r)),
+    description: [`Sign up with the buttons in the raid's channel: ${chan}`,
+                  r.repeat !== "none" ? "🔁 Weekly" : "", r.note].filter(Boolean).join("\n\n").slice(0, 1000),
+  };
+  try {
+    if (r.eventId) {
+      const { privacy_level: _p, entity_type: _e, ...patch } = body;
+      if (r.state === "live") delete (patch as Partial<typeof patch>).scheduled_start_time;   // can't move a live event's start
+      await d.discord.editEvent(r.guildId, r.eventId, patch);
+    } else {
+      const ev = await d.discord.createEvent(r.guildId, body);
+      await d.store.update(r.id, { eventId: ev.id });
+    }
+  } catch (e) {
+    if (!(e instanceof DiscordError)) throw e;
+    if (r.eventId && e.status === 404) await d.store.update(r.id, { eventId: null });   // deleted by hand
+    else console.warn(`raid ${r.id}: scheduled event skipped (${e.status})`);
+  }
+}
+
+/** Keep the channels `hours` longer. */
+export async function extendRaid(d: Deps, r: Raid, hours: number) {
+  return editRaid(d, r, { title: r.title, startTs: r.startTs, keepHours: Math.min(r.keepHours + hours, 72), note: r.note });
 }
 
 export async function openVoice(d: Deps, raidId: number) {
@@ -183,6 +219,7 @@ export async function openVoice(d: Deps, raidId: number) {
     const cat = await category(d, r.guildId, s);
     const voice = await d.discord.createChannel(r.guildId, { name: `🔊 ${r.title}`.slice(0, 100), type: 2, parent_id: cat.id });
     await d.store.update(raidId, { voiceId: voice.id });
+    if (r.eventId) await d.discord.editEvent(r.guildId, r.eventId, { status: 2 }).catch(() => undefined);   // "Live now"
     await refreshSignup(d, raidId);
     await refreshPanel(d, r.guildId);
     if (r.chatId) {
@@ -203,13 +240,14 @@ export async function endRaid(d: Deps, raidId: number) {
   for (const id of [r.voiceId, r.chatId]) {
     if (id) await d.discord.deleteChannel(id).catch((e) => { if (!gone(e)) throw e; });
   }
+  if (r.eventId) await d.discord.deleteEvent(r.guildId, r.eventId).catch(() => undefined);
   if (r.repeat !== "none") {
     // weekly: post next week's now. Only the call that moved the raid to "done" gets here, so it's posted once.
     const s = await d.store.settings(r.guildId);
     const carry = r.repeat === "carry" ? r.signups.filter((x) => x.status !== "absent") : [];
     await createRaid(d, r.guildId, r.creatorId,
       { title: r.title, startTs: C.nextStart(r, s, d.nowS()), keepHours: r.keepHours, note: r.note },
-      { size: r.size, repeat: r.repeat, carry })
+      { size: r.size, repeat: r.repeat, carry, quotas: r.quotas })
       .catch((e) => console.error(`raid ${r.id}: couldn't post next week's`, e));
   }
   await refreshPanel(d, r.guildId);

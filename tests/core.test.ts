@@ -42,6 +42,19 @@ describe("settings", () => {
   });
 });
 
+describe("quotas", () => {
+  it("first come first served within each role's limit", () => {
+    const g = C.split([su("1", "heal", null, "in", 1), su("2", "heal", null, "in", 2), su("3", "tank", null, "late", 3),
+                       su("4", "heal", null, "in", 4), su("5", "melee", null, "in", 5)], 4, { heal: 2 });
+    expect(g.heal.map((x) => x.userId)).toEqual(["1", "2"]);
+    expect(g.tank.map((x) => x.userId)).toEqual(["3"]);                 // late still counts as in
+    expect(g.melee.map((x) => x.userId)).toEqual(["5"]);                // the 4th healer doesn't take a spot
+    expect(g.bench.map((x) => x.userId)).toEqual(["4"]);
+    expect(C.cleanQuotas({ tank: "2", heal: "", melee: -1, ranged: 99, junk: 3 })).toEqual({ tank: 2 });
+    expect(C.cleanQuotas({ tank: 0 })).toEqual({ tank: 0 });            // 0 = no tanks wanted
+  });
+});
+
 describe("specs", () => {
   it("has every spec once, in Discord's limits", () => {
     expect(new Set(C.SPECS.map((x) => x.key)).size).toBe(C.SPECS.length);
@@ -125,7 +138,7 @@ const su = (userId: string, role: C.Role | null, cls: string | null, status: C.S
   ({ userId, name: `n${userId}`, role, cls, status, ts });
 const raid = (p: Partial<C.Raid> = {}): C.Raid => ({
   id: 1, guildId: "9", title: "Hyjal", startTs: 1_000_000, size: null, note: "", chatId: "5", messageId: "6",
-  voiceId: null, creatorId: "42", state: "open", keepHours: 4, schedV: 0, signups: [], repeat: "none", skipNext: false, ...p });
+  voiceId: null, creatorId: "42", state: "open", keepHours: 4, schedV: 0, signups: [], repeat: "none", skipNext: false, quotas: {}, eventId: null, ...p });
 
 describe("roster", () => {
   it("splits by role, bench by sign-up order", () => {

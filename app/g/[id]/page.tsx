@@ -4,7 +4,7 @@ import CheckAll from "@/components/CheckAll";
 import RaidNote from "@/components/RaidNote";
 import LocalTime from "@/components/LocalTime";
 import TzReporter from "@/components/TzReporter";
-import { REPEAT_LABEL, type Repeat, endTs, zoneName, fmtHours, ROLE_ICON, ROLES, split, time12, type Raid, type Role, type Settings } from "@/lib/core";
+import { REPEAT_LABEL, type Quotas, type Repeat, endTs, zoneName, fmtHours, ROLE_ICON, ROLES, split, time12, type Raid, type Role, type Settings } from "@/lib/core";
 import { inviteUrl } from "@/lib/discord";
 import { deps, env } from "@/lib/env";
 import { sweep } from "@/lib/raids";
@@ -114,6 +114,9 @@ export default async function GuildPage({ params }: { params: Promise<{ id: stri
               <input name="defaultSize" type="number" min={1} max={80} placeholder="no cap" defaultValue={s.defaultSize ?? ""} />
               <span className="hint">Past this, sign-ups go to the bench.</span></label>
           </div>
+          <div className="field"><span>Max per role (blank = no limit)</span>
+            <QuotaInputs q={s.quotas} />
+            <span className="hint">E.g. 2 tanks, 5 healers: the 3rd tank goes to the bench. New raids start with these.</span></div>
 
           <div className="row">
           </div>
@@ -146,12 +149,12 @@ export default async function GuildPage({ params }: { params: Promise<{ id: stri
       </div></>}
 
       <div className="card">
-        <h2>Past raids</h2>
+        <h2>Past raids {boss && <a className="small" href={`/g/${id}/export`} style={{ fontWeight: 400 }}>⬇ CSV of all sign-ups</a>}</h2>
         {recent.length === 0 ? <p className="muted">None yet.</p> : (
           <table>
             <thead><tr><th>Raid</th><th>Started</th><th>Signed up</th></tr></thead>
             <tbody>{recent.map((r) => {
-              const g = split(r.signups, r.size);
+              const g = split(r.signups, r.size, r.quotas);
               return <tr key={r.id}><td>{r.title}</td><td>{serverTime(r.startTs, s)}</td>
                 <td><Roster r={r} label={`${g.tank.length + g.heal.length + g.melee.length + g.ranged.length} in`} /></td></tr>;
             })}</tbody>
@@ -163,7 +166,7 @@ export default async function GuildPage({ params }: { params: Promise<{ id: stri
 }
 
 function RaidRow({ r, s, guildId, canEdit }: { r: Raid; s: Settings; guildId: string; canEdit: boolean }) {
-  const g = split(r.signups, r.size);
+  const g = split(r.signups, r.size, r.quotas);
   const n = g.tank.length + g.heal.length + g.melee.length + g.ranged.length;
   return (
     <tr>
@@ -173,6 +176,7 @@ function RaidRow({ r, s, guildId, canEdit }: { r: Raid; s: Settings; guildId: st
       <td>{(Object.keys(ROLES) as Role[]).map((k) => `${ROLE_ICON[k]} ${g[k].length}`).join("  ")}<br />
         <Roster r={r} label={`${n}${r.size ? `/${r.size}` : ""} in, ${g.tentative.length} tentative`} />
         {canEdit ? <form action={updateRaidAction.bind(null, guildId, r.id)} className="small" style={{ marginTop: 6 }}>
+          <QuotaInputs q={r.quotas} />
           <div className="row">size <input name="size" type="number" min={1} max={80} placeholder="no cap"
             defaultValue={r.size ?? ""} style={{ width: 80 }} /></div>
           <div className="row">delete channels <select name="keepHours" defaultValue={String(r.keepHours)}>
@@ -194,7 +198,7 @@ function RaidRow({ r, s, guildId, canEdit }: { r: Raid; s: Settings; guildId: st
 }
 
 function Roster({ r, label }: { r: Raid; label: string }) {
-  const g = split(r.signups, r.size);
+  const g = split(r.signups, r.size, r.quotas);
   const groups: [string, typeof r.signups][] = [
     ...(Object.keys(ROLES) as Role[]).map((k) => [`${ROLE_ICON[k]} ${ROLES[k]}`, g[k]] as [string, typeof r.signups]),
     ["Bench", g.bench], ["❔ Tentative", g.tentative], ["✖️ Absent", g.absent],
@@ -205,5 +209,14 @@ function Roster({ r, label }: { r: Raid; label: string }) {
         <div key={name} className="small"><b>{name}</b>: {list.map((x) => `${x.name}${x.cls ? ` (${x.cls})` : ""}`).join(", ")}</div>
       ))}
     </details>
+  );
+}
+
+function QuotaInputs({ q }: { q: Quotas }) {
+  return (
+    <div className="row small">{(Object.keys(ROLES) as Role[]).map((k) => (
+      <label key={k}>{ROLE_ICON[k]} <input name={`q_${k}`} type="number" min={0} max={80} placeholder="any"
+        defaultValue={q[k] ?? ""} style={{ width: 56 }} /></label>
+    ))}</div>
   );
 }

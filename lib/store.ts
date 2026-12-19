@@ -1,12 +1,12 @@
 // Storage: raids, sign-ups, per-server settings and where each server's panel lives.
 // PgStore runs on Neon (Postgres); MemStore is the same thing in memory, for tests.
 import { neon } from "@neondatabase/serverless";
-import { isRepeat, normalize, type Raid, type RaidState, type Role, type Settings, type Signup, type Status } from "./core";
+import { cleanQuotas, isIn, isRepeat, normalize, type Raid, type RaidState, type Role, type Settings, type Signup, type Status } from "./core";
 
 export type RaidPatch = Partial<Pick<Raid, "title" | "startTs" | "size" | "note" | "chatId" | "messageId" | "voiceId" |
-  "state" | "keepHours" | "schedV" | "repeat" | "skipNext">>;
+  "state" | "keepHours" | "schedV" | "repeat" | "skipNext" | "quotas" | "eventId">>;
 export type NewRaid = Pick<Raid, "guildId" | "title" | "startTs" | "size" | "note" | "creatorId" | "keepHours">
-  & Partial<Pick<Raid, "repeat">>;
+  & Partial<Pick<Raid, "repeat" | "quotas">>;
 export type Panel = { channelId: string; messageId: string };
 
 export interface Store {
@@ -43,11 +43,13 @@ export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS user_tz(user_id TEXT PRIMARY KEY, tz TEXT NOT NULL)`,
   `ALTER TABLE raids ADD COLUMN IF NOT EXISTS repeat TEXT NOT NULL DEFAULT 'none'`,
   `ALTER TABLE raids ADD COLUMN IF NOT EXISTS skip_next BOOLEAN NOT NULL DEFAULT false`,
+  `ALTER TABLE raids ADD COLUMN IF NOT EXISTS quotas JSONB NOT NULL DEFAULT '{}'`,
+  `ALTER TABLE raids ADD COLUMN IF NOT EXISTS event_id TEXT`,
 ];
 
 const COLS: Record<keyof RaidPatch, string> = {
   title: "title", startTs: "start_ts", size: "size", note: "note", chatId: "chat_id", messageId: "message_id",
-  voiceId: "voice_id", state: "state", keepHours: "keep_hours", schedV: "sched_v", repeat: "repeat", skipNext: "skip_next",
+  voiceId: "voice_id", state: "state", keepHours: "keep_hours", schedV: "sched_v", repeat: "repeat", skipNext: "skip_next", quotas: "quotas", eventId: "event_id",
 };
 
 type Row = Record<string, unknown>;
@@ -57,6 +59,7 @@ const toRaid = (r: Row, signups: Signup[]): Raid => ({
   messageId: (r.message_id as string) ?? null, voiceId: (r.voice_id as string) ?? null, creatorId: String(r.creator_id),
   state: r.state as RaidState, keepHours: Number(r.keep_hours), schedV: Number(r.sched_v), signups,
   repeat: isRepeat(r.repeat) ? r.repeat : "none", skipNext: r.skip_next === true,
+  quotas: cleanQuotas(r.quotas), eventId: (r.event_id as string) ?? null,
 });
 const toSignup = (r: Row): Signup => ({
   userId: String(r.user_id), name: String(r.name ?? ""), role: (r.role as Role) ?? null, cls: (r.cls as string) ?? null,
@@ -83,9 +86,10 @@ export class PgStore implements Store {
                  [guildId, JSON.stringify(normalize(s))]);
   }
   async create(r: NewRaid) {
-    const rows = await this.q(`INSERT INTO raids(guild_id,title,start_ts,size,note,creator_id,keep_hours,repeat)
-                               VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-                              [r.guildId, r.title, r.startTs, r.size, r.note, r.creatorId, r.keepHours, r.repeat ?? "none"]);
+    const rows = await this.q(`INSERT INTO raids(guild_id,title,start_ts,size,note,creator_id,keep_hours,repeat,quotas)
+                               VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+                              [r.guildId, r.title, r.startTs, r.size, r.note, r.creatorId, r.keepHours, r.repeat ?? "none",
+                               JSON.stringify(r.quotas ?? {})]);
     return Number(rows[0].id);
   }
   private async withSignups(rows: Row[]) {
@@ -101,7 +105,8 @@ export class PgStore implements Store {
     const keys = Object.keys(patch) as (keyof RaidPatch)[];
     if (!keys.length) return;
     const set = keys.map((k, i) => `${COLS[k]}=$${i + 2}`).join(", ");   // column names come from COLS only
-    await this.q(`UPDATE raids SET ${set} WHERE id=$1`, [id, ...keys.map((k) => patch[k])]);
+    await this.q(`UPDATE raids SET ${set} WHERE id=$1`,
+                 [id, ...keys.map((k) => (k === "quotas" ? JSON.stringify(patch[k]) : patch[k]))]);
   }
   async remove(id: number) { await this.q("DELETE FROM raids WHERE id=$1", [id]); }
   async transition(id: number, from: RaidState, to: RaidState) {
@@ -120,11 +125,12 @@ export class PgStore implements Store {
     const rows = await this.q("SELECT * FROM signups WHERE raid_id=$1 AND user_id=$2", [raidId, userId]);
     return rows[0] ? toSignup(rows[0]) : null;
   }
-  // changing class or role keeps your place in line; coming back from tentative/absent goes to the back
+  // changing spec, role or late keeps your place in line; coming back from tentative/absent goes to the back
   async setSignup(raidId: number, s: Omit<Signup, "ts">, nowS: number) {
     await this.q(`INSERT INTO signups VALUES($1,$2,$3,$4,$5,$6,$7)
       ON CONFLICT(raid_id, user_id) DO UPDATE SET name=excluded.name, role=excluded.role, cls=excluded.cls,
-      status=excluded.status, ts=CASE WHEN signups.status=excluded.status THEN signups.ts ELSE excluded.ts END`,
+      status=excluded.status, ts=CASE WHEN signups.status=excluded.status
+        OR (signups.status IN ('in','late') AND excluded.status IN ('in','late')) THEN signups.ts ELSE excluded.ts END`,
       [raidId, s.userId, s.name, s.role, s.cls, s.status, nowS]);
   }
   async panel(guildId: string) {
@@ -155,8 +161,8 @@ export class MemStore implements Store {
   async saveSettings(g: string, s: Settings) { this.settingsMap.set(g, normalize(s)); }
   async create(r: NewRaid) {
     const id = this.next++;
-    this.raids.set(id, { repeat: "none", ...r, id, chatId: null, messageId: null, voiceId: null, state: "open", schedV: 0,
-                         skipNext: false });
+    this.raids.set(id, { repeat: "none", quotas: {}, ...r, id, chatId: null, messageId: null, voiceId: null, state: "open",
+                         schedV: 0, skipNext: false, eventId: null });
     return id;
   }
   async get(id: number) {
@@ -186,7 +192,8 @@ export class MemStore implements Store {
     const m = this.signups.get(raidId) ?? new Map<string, Signup>();
     this.signups.set(raidId, m);
     const prev = m.get(s.userId);
-    m.set(s.userId, { ...s, ts: prev && prev.status === s.status ? prev.ts : nowS });
+    const same = prev && (prev.status === s.status || (isIn(prev.status) && isIn(s.status)));
+    m.set(s.userId, { ...s, ts: same ? prev.ts : nowS });
   }
   async panel(g: string) { return this.panels.get(g) ?? null; }
   tzs = new Map<string, string>();

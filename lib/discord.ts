@@ -3,7 +3,8 @@ export const API = "https://discord.com/api/v10";
 
 // What the bot asks for when invited: View Channels, Manage Channels, Send Messages, Embed Links,
 // Read Message History, Pin Messages.
-export const BOT_PERMS = (1n << 10n) | (1n << 4n) | (1n << 11n) | (1n << 14n) | (1n << 16n) | (1n << 51n);
+// View Channels, Manage Channels, Send Messages, Embed Links, Read Message History, Pin Messages, Create Events, Manage Events
+export const BOT_PERMS = (1n << 10n) | (1n << 4n) | (1n << 11n) | (1n << 14n) | (1n << 16n) | (1n << 51n) | (1n << 44n) | (1n << 33n);
 export const PERM = { ADMIN: 1n << 3n, MANAGE_GUILD: 1n << 5n, MANAGE_EVENTS: 1n << 33n };
 
 /** Who may create and manage raids and use the website: Admin / Manage Server always (so nobody gets locked out),
@@ -67,6 +68,12 @@ export class Discord {
   appEmojis = async () =>
     (await this.call<{ items: { id: string; name: string }[] }>("GET", `/applications/${this.appId}/emojis`)).items;
   renameChannel = (id: string, name: string) => this.call<Channel>("PATCH", `/channels/${id}`, { name });
+  /** Discord Scheduled Events (the server's Events list). */
+  createEvent = (guildId: string, body: object) =>
+    this.call<{ id: string }>("POST", `/guilds/${guildId}/scheduled-events`, body);
+  editEvent = (guildId: string, id: string, body: object) =>
+    this.call("PATCH", `/guilds/${guildId}/scheduled-events/${id}`, body);
+  deleteEvent = (guildId: string, id: string) => this.call("DELETE", `/guilds/${guildId}/scheduled-events/${id}`);
   send = (channelId: string, body: object) =>
     this.call<Message>("POST", `/channels/${channelId}/messages`,
                        { allowed_mentions: { parse: ["users"] }, ...body });

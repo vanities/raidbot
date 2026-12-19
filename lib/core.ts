@@ -62,6 +62,7 @@ export type Settings = {
   daysAhead: number;       // how many days the form's Day dropdown offers (max 25)
   defaultSize: number | null;  // raid size; sign-ups past it go to the bench (null = no cap)
   officerRoles: string[];  // role ids that may create raids (and edit/end the ones they made)
+  quotas: Quotas;          // a new raid's max per role
   managerRoles: string[];  // role ids that may edit/end anyone's raid and change settings (Admin / Manage Server always can)
   allowManageEvents: boolean;  // also anyone with the Manage Events permission
   confirm: boolean;        // after Create/Edit, show the officer a "✅ Created" message (off: the form just closes)
@@ -85,6 +86,7 @@ export const DEFAULTS: Settings = {
   defaultSize: null,
   officerRoles: [],
   managerRoles: [],
+  quotas: {},
   allowManageEvents: true,
   confirm: false,
   categoryId: "",
@@ -126,6 +128,7 @@ export function normalize(raw: Partial<Record<keyof Settings | "officerRole", un
   const ids = (xs: unknown[]) => [...new Set(xs.filter((x): x is string => typeof x === "string" && /^\d{1,25}$/.test(x)))].slice(0, 25);
   s.officerRoles = ids(roles);
   // saved before managers were separate: the creator roles were the managers too
+  s.quotas = cleanQuotas(r.quotas);
   s.managerRoles = Array.isArray(r.managerRoles) ? ids(r.managerRoles) : [...s.officerRoles];
   if (typeof r.allowManageEvents === "boolean") s.allowManageEvents = r.allowManageEvents;
   if (typeof r.confirm === "boolean") s.confirm = r.confirm;
@@ -268,7 +271,18 @@ export const showTime = (ts: number, s: Settings) =>
 
 // ---------------------------------------------------------------- raids and the sign-up post
 
-export type Status = "in" | "tentative" | "absent";
+export type Status = "in" | "late" | "tentative" | "absent";   // late = in, arriving late
+export const isIn = (st: Status) => st === "in" || st === "late";
+/** Max sign-ups per role (missing = no limit); past it, people go to the bench. */
+export type Quotas = Partial<Record<Role, number>>;
+export function cleanQuotas(q: unknown): Quotas {
+  const out: Quotas = {};
+  if (q && typeof q === "object") for (const k of Object.keys(ROLES) as Role[]) {
+    const n = Number((q as Record<string, unknown>)[k]);
+    if (Number.isInteger(n) && n >= 0 && n <= 80 && (q as Record<string, unknown>)[k] !== "" && (q as Record<string, unknown>)[k] != null) out[k] = n;
+  }
+  return out;
+}
 export type Signup = { userId: string; name: string; role: Role | null; cls: string | null; status: Status; ts: number };
 export type RaidState = "open" | "live" | "done";
 /** Weekly repeat: when a raid ends, next week's is posted - with fresh sign-ups, or with this week's carried over. */
@@ -282,6 +296,8 @@ export type Raid = {
   chatId: string | null; messageId: string | null; voiceId: string | null; creatorId: string;
   state: RaidState; keepHours: number; schedV: number; signups: Signup[];
   repeat: Repeat; skipNext: boolean;     // weekly repeat, and "skip next week" (one time)
+  quotas: Quotas;
+  eventId: string | null;                // the Discord Scheduled Event shown in the server's Events list
 };
 
 /** Next week's start at the same server wall-clock time (8pm stays 8pm across DST), skipping a week if asked,
@@ -294,22 +310,31 @@ export function nextStart(r: Pick<Raid, "startTs" | "skipNext">, s: Settings, no
 
 export const endTs = (r: Pick<Raid, "startTs" | "keepHours">) => Math.round(r.startTs + r.keepHours * 3600);
 
-export function split(all: Signup[], size: number | null) {
+/** Roster: first come, first served - in sign-up order, someone makes it unless the raid or their role is full. */
+export function split(all: Signup[], size: number | null, quotas: Quotas = {}) {
   const signups = all.map((s) => (s.role as string) === "dps"     // from before Melee/Ranged: place by spec
     ? { ...s, role: specByLabel(s.cls)?.role ?? "ranged" } : s);
-  const ins = signups.filter((s) => s.status === "in").sort((a, b) => a.ts - b.ts);
-  const main = size ? ins.slice(0, size) : ins;
+  const ins = signups.filter((s) => isIn(s.status)).sort((a, b) => a.ts - b.ts);
+  const main: Signup[] = [], bench: Signup[] = [];
+  const per: Partial<Record<Role, number>> = {};
+  for (const s of ins) {
+    const cap = s.role ? quotas[s.role] : undefined;
+    const roleFull = s.role != null && cap !== undefined && (per[s.role] ?? 0) >= cap;
+    if (roleFull || (size && main.length >= size)) { bench.push(s); continue; }
+    main.push(s);
+    if (s.role) per[s.role] = (per[s.role] ?? 0) + 1;
+  }
   const byTs = (st: Status) => signups.filter((s) => s.status === st).sort((a, b) => a.ts - b.ts);
   return {
     tank: main.filter((s) => s.role === "tank"), heal: main.filter((s) => s.role === "heal"),
     melee: main.filter((s) => s.role === "melee"), ranged: main.filter((s) => s.role === "ranged"),
-    bench: size ? ins.slice(size) : [],
-    tentative: byTs("tentative"), absent: byTs("absent"),
+    bench, tentative: byTs("tentative"), absent: byTs("absent"),
   };
 }
 
 const line = (s: Signup, icons: Icons, withRole = false) =>
-  [specIcon(s.cls, icons), `<@${s.userId}>`, withRole && s.role ? ROLE_ICON[s.role] : "", s.cls ?? ""].filter(Boolean).join(" ");
+  [specIcon(s.cls, icons), `<@${s.userId}>`, withRole && s.role ? ROLE_ICON[s.role] : "", s.cls ?? "",
+   s.status === "late" ? "⏰ late" : ""].filter(Boolean).join(" ");
 
 /** Embed field values max out at 1024 characters: spill into "(cont.)" fields. */
 export function fieldsFor(name: string, lines: string[]) {
@@ -324,12 +349,13 @@ export function fieldsFor(name: string, lines: string[]) {
 }
 
 export function signupEmbed(r: Raid, s: Settings, icons: Icons = {}) {
-  const g = split(r.signups, r.size);
+  const g = split(r.signups, r.size, r.quotas);
   const n = g.tank.length + g.heal.length + g.melee.length + g.ranged.length;
   const desc = [
     `**When:** ${showTime(r.startTs, s)}`,
     r.size ? `**Signed up:** ${n}/${r.size}` : `**Signed up:** ${n}`,
-    (Object.keys(ROLES) as Role[]).map((k) => `${ROLE_ICON[k]} ${g[k].length}`).join(" · "),
+    (Object.keys(ROLES) as Role[]).map((k) => `${ROLE_ICON[k]} ${g[k].length}${r.quotas[k] !== undefined ? `/${r.quotas[k]}` : ""}`)
+      .join(" · "),
   ];
   if (r.repeat !== "none") desc.push(`🔁 Weekly${r.skipNext ? " - next week is skipped" : ""}`);
   if (r.note) desc.push("", r.note);
@@ -338,7 +364,7 @@ export function signupEmbed(r: Raid, s: Settings, icons: Icons = {}) {
   else desc.push(`-# Voice opens ${s.leadMin} min before the start and pings everyone signed up.`);
   desc.push(`-# This channel and the voice channel are deleted <t:${endTs(r)}:R>.`);
   let fields = (Object.keys(ROLES) as Role[]).flatMap((k) =>
-    fieldsFor(`${ROLE_ICON[k]} ${ROLES[k]} (${g[k].length})`, g[k].map((x) => line(x, icons))));
+    fieldsFor(`${ROLE_ICON[k]} ${ROLES[k]} (${g[k].length}${r.quotas[k] !== undefined ? `/${r.quotas[k]}` : ""})`, g[k].map((x) => line(x, icons))));
   if (g.bench.length) fields = fields.concat(fieldsFor(`Bench (${g.bench.length})`, g.bench.map((x) => line(x, icons, true))));
   if (g.tentative.length) fields = fields.concat(fieldsFor(`❔ Tentative (${g.tentative.length})`, g.tentative.map((x) => line(x, icons, true))));
   if (g.absent.length) fields = fields.concat(fieldsFor(`✖️ Absent (${g.absent.length})`, g.absent.map((x) => `<@${x.userId}>`)));

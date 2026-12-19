@@ -1,12 +1,14 @@
 "use server";
 // Website buttons. Every one re-checks that the logged-in officer may manage this server.
 import { revalidatePath } from "next/cache";
-import { isRepeat, normalize } from "@/lib/core";
+import { cleanQuotas, isRepeat, normalize } from "@/lib/core";
 import { deps } from "@/lib/env";
 import { editRaid, endRaid, postPanel, refreshPanel, setRepeat } from "@/lib/raids";
 import { requireGuild } from "@/lib/session";
 
 const all = (f: FormData, k: string) => f.getAll(k).map(String);
+const quotasFrom = (f: FormData) => cleanQuotas(Object.fromEntries(
+  (["tank", "heal", "melee", "ranged"] as const).map((k) => [k, String(f.get(`q_${k}`) ?? "").trim() || null])));
 
 export async function saveSettings(guildId: string, f: FormData) {
   await requireGuild(guildId, true);
@@ -14,6 +16,7 @@ export async function saveSettings(guildId: string, f: FormData) {
   await d.store.saveSettings(guildId, normalize({
     tz: f.get("tz"), leadMin: f.get("leadMin"), keepHours: f.get("keepHours"),
     instances: String(f.get("instances") ?? "").split("\n"),
+    quotas: quotasFrom(f),
     defaultTime: f.get("defaultTime"), daysAhead: f.get("daysAhead"), defaultSize: f.get("defaultSize"),
     officerRoles: all(f, "roles"), managerRoles: all(f, "managers"), allowManageEvents: f.get("allowManageEvents") === "on",
     confirm: f.get("confirm") === "on",
@@ -56,6 +59,7 @@ export async function updateRaidAction(guildId: string, raidId: number, f: FormD
   const note = String(f.get("note") ?? "").trim().slice(0, 400);
   const k = Number(f.get("keepHours"));
   const keepHours = k >= 0.5 && k <= 24 ? k : x.r.keepHours;
+  await x.d.store.update(x.r.id, { quotas: quotasFrom(f) });
   const fresh = await editRaid(x.d, x.r, { title: x.r.title, startTs: x.r.startTs, keepHours, note, size });
   const repeat = f.get("repeat");
   await setRepeat(x.d, fresh, isRepeat(repeat) ? repeat : "none", f.get("skipNext") === "on");

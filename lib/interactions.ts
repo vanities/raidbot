@@ -139,9 +139,17 @@ export async function handle(i: Interaction, d: R.Deps): Promise<Result> {
     if (action === "cls") {
       const cls = i.data?.values?.[0] ?? "";
       if (!C.isRole(arg) || !C.specsFor(arg).some((sp) => sp.label === cls)) return { body: reply("Pick a spec from the list.") };
-      await d.store.setSignup(r.id, { userId: uid, name: name(i), role: arg, cls, status: "in" }, d.nowS());
+      const status = prev?.status === "late" ? "late" : "in";          // changing spec keeps "late"
+      await d.store.setSignup(r.id, { userId: uid, name: name(i), role: arg, cls, status }, d.nowS());
       const ic = C.specIcon(cls, await R.icons(d));
       return { body: update(`✅ You're signed up for **${r.title}** as ${ic ? ic + " " : ""}**${cls}** (${C.ROLES[arg]}).`),
+               after: () => R.refreshSignup(d, r.id) };
+    }
+    if (action === "late") {
+      if (!prev?.role) return { body: reply("Sign up with your role first (Tank / Healer / Melee / Ranged), then press Late.") };
+      const status = prev.status === "late" ? "in" : "late";           // pressing it again: on time after all
+      await d.store.setSignup(r.id, { ...prev, name: name(i), status }, d.nowS());
+      return { body: reply(status === "late" ? "⏰ Marked late - you keep your spot." : "👍 On time after all."),
                after: () => R.refreshSignup(d, r.id) };
     }
     if (action === "tent" || action === "absent") {
@@ -167,6 +175,12 @@ export async function handle(i: Interaction, d: R.Deps): Promise<Result> {
     if (action === "edit") {
       const { tz, own } = await formTz(d, uid, s);
       return { body: { type: 9, data: R.raidModal(s, nowMs, tz, own, r) } };
+    }
+    if (action === "extend") {
+      return later(update("⏳ Extending…"), async () => {
+        const f = await R.extendRaid(d, r, 2);
+        return `⏳ Channels now stay until <t:${C.endTs(f)}:F> (<t:${C.endTs(f)}:R>).`;
+      });
     }
     if (action === "opennow") {
       return later(update("🔊 Opening voice…"), async () =>

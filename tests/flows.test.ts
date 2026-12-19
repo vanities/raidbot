@@ -49,6 +49,15 @@ class FakeDiscord {
   }
   async deleteMessage(_c: string, id: string) { this.messages.delete(id); }
   async pin() {}
+  events = new Map<string, Record<string, unknown>>();
+  async createEvent(_g: string, body: Record<string, unknown>) {
+    const id = `ev${this.n++}`; this.events.set(id, body); this.calls.push(`event+ ${body.name}`); return { id };
+  }
+  async editEvent(_g: string, id: string, body: Record<string, unknown>) {
+    if (!this.events.has(id)) throw new DiscordError(404, "", "PATCH event");
+    this.events.set(id, { ...this.events.get(id), ...body });
+  }
+  async deleteEvent(_g: string, id: string) { this.events.delete(id); this.calls.push(`event- ${id}`); }
   emojis: { id: string; name: string }[] = [];
   async appEmojis() { return this.emojis; }
   async followup(_t: string, body: { content: string }) { this.followups.push(body.content); }
@@ -142,7 +151,7 @@ describe("creating a raid", () => {
     expect(r.size).toBe(2);
     expect(r.keepHours).toBe(8);                                  // the default: 8h after the start
     expect(DateTime.fromSeconds(r.startTs).setZone(TZ).toFormat("ccc HH:mm")).toBe("Sat 20:00");
-    expect(discord.calls).toEqual(["create 4 Raids", "create 0 hyjal-summit-dec-19"]);
+    expect(discord.calls).toEqual(["create 4 Raids", "create 0 hyjal-summit-dec-19", "event+ Hyjal Summit"]);
     const post = discord.sent(r.chatId!)[0];
     expect(JSON.stringify(post.components)).toContain(`rb:${r.id}:tank`);
     expect(sched.jobs).toEqual([{ raidId: r.id, action: "open", at: r.startTs - 900, v: 0 },
@@ -156,7 +165,7 @@ describe("creating a raid", () => {
     await store.saveSettings(G, C.normalize({ ...(await store.settings(G)), categoryId: "77" }));
     discord.calls = [];
     await run(submit("rbm:new", { title: "Onyxia", day: "2026-12-19", time: "21:00" }));
-    expect(discord.calls).toEqual(["create 0 onyxia-dec-19"]);
+    expect(discord.calls).toEqual(["create 0 onyxia-dec-19", "event+ Onyxia"]);
     expect(discord.channelsList.find((c) => c.name === "onyxia-dec-19")?.parent_id).toBe("77");
   });
 
@@ -233,6 +242,56 @@ describe("signing up", () => {
     expect(JSON.stringify((await run(press(`rb:${r.id}:heal`, member("1")))).data.components))
       .toContain('"label":"Holy Priest","value":"Holy Priest","default":true');
     discord.emojis = []; R.resetIconCache();
+  });
+});
+
+describe("roster extras", () => {
+  it("role quotas bench the extras; Late keeps your spot and shows on the post", async () => {
+    await store.saveSettings(G, C.normalize({ tz: TZ, defaultSize: 10, quotas: { tank: 1, heal: 2 }, confirm: true }));
+    const r = await createHyjal();
+    expect(r.quotas).toEqual({ tank: 1, heal: 2 });                       // new raids start with the server's quotas
+    await run(press(`rb:${r.id}:cls:tank`, member("1"), ["Protection Warrior"]));
+    await run(press(`rb:${r.id}:cls:tank`, member("2"), ["Feral (Bear) Druid"]));   // 2nd tank: over the quota
+    await run(press(`rb:${r.id}:cls:melee`, member("3"), ["Fury Warrior"]));
+    const embed = () => (discord.messages.get(r.messageId!)!.body as { embeds: { description: string; fields: { name: string; value: string }[] }[] }).embeds[0];
+    expect(embed().fields.find((f) => f.name === "🛡️ Tank (1/1)")?.value).toContain("<@1>");
+    expect(embed().fields.find((f) => f.name === "Bench (1)")?.value).toContain("<@2>");
+    expect(embed().description).toContain("🛡️ 1/1 · 💚 0/2 · 🗡️ 1 · 🏹 0");
+    // Late: needs a role first; keeps the spot; pressing again = on time
+    expect((await run(press(`rb:${r.id}:late`, member("9")))).data.content).toMatch(/role first/);
+    expect((await run(press(`rb:${r.id}:late`, member("1")))).data.content).toMatch(/Marked late/);
+    expect(embed().fields.find((f) => f.name === "🛡️ Tank (1/1)")?.value).toBe("<@1> Protection Warrior ⏰ late");
+    await run(press(`rb:${r.id}:cls:tank`, member("1"), ["Protection Warrior"]));      // changing spec keeps "late"
+    expect((await store.signup(r.id, "1"))!.status).toBe("late");
+    expect((await run(press(`rb:${r.id}:late`, member("1")))).data.content).toMatch(/On time/);
+    expect(embed().fields.find((f) => f.name === "🛡️ Tank (1/1)")?.value).toBe("<@1> Protection Warrior");
+    expect(C.pingIds((await store.get(r.id))!)).toContain("1");
+  });
+
+  it("+2h keeps the channels longer; the Scheduled Event follows the raid and is removed at the end", async () => {
+    const r = await createHyjal();
+    expect(r.eventId).toBeTruthy();
+    const ev = discord.events.get(r.eventId!)!;
+    expect(ev).toMatchObject({ name: "Hyjal Summit", entity_type: 3, privacy_level: 2 });
+    expect(ev.scheduled_start_time).toBe(new Date(r.startTs * 1000).toISOString());
+    expect(String((ev.entity_metadata as { location: string }).location)).toBe("Sign up: #hyjal-summit-dec-19");
+    const ext = await run(press(`rb:${r.id}:extend`, member("42")));
+    expect(ext.type).toBe(7);
+    const f = (await store.get(r.id))!;
+    expect(f.keepHours).toBe(10);
+    expect(discord.events.get(r.eventId!)!.scheduled_end_time).toBe(new Date((r.startTs + 10 * 3600) * 1000).toISOString());
+    expect(sched.jobs.filter((j) => j.v === 1).map((j) => j.action)).toEqual(["open", "end"]);     // re-booked
+    expect((await run(press(`rb:${r.id}:extend`, member("7")))).data.content).toMatch(/Only officers/);
+    now = f.startTs - 900;
+    await R.openVoice(d, r.id);
+    expect(discord.events.get(r.eventId!)!.status).toBe(2);                 // "live now" in Discord's Events list
+    await R.endRaid(d, r.id);
+    expect(discord.events.has(r.eventId!)).toBe(false);
+    // an event deleted by hand is just made again on the next edit
+    const r2 = await createHyjal();
+    discord.events.delete(r2.eventId!);
+    await R.extendRaid(d, r2, 2);
+    expect((await store.get(r2.id))!.eventId).toBeNull();
   });
 });
 
