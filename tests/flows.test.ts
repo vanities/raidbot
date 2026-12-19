@@ -295,6 +295,58 @@ describe("roster extras", () => {
   });
 });
 
+describe("saved characters", () => {
+  const nameForm = (spec: string, name: string, who = member("5")): Interaction =>
+    ({ type: 5, token: "tok", guild_id: G, member: who,
+       data: { custom_id: `rbcm:${spec}`, components: [{ type: 18, component: { type: 4, custom_id: "name", value: name } }] } });
+  const embed = (r: C.Raid) => (discord.messages.get(r.messageId!)!.body as { embeds: { fields: { name: string; value: string }[] }[] }).embeds[0];
+
+  it("add (spec, then name), first is main, alts, make main, remove; Main signs up in one click", async () => {
+    const r = await createHyjal();
+    expect((await run(press(`rb:${r.id}:main`, member("5")))).data.content).toMatch(/No main saved yet/);
+    const panel = await run(press(`rb:${r.id}:chars`, member("5")));
+    expect(panel.data.content).toContain("No characters saved yet.");
+    expect(JSON.stringify(panel.data.components)).toContain("rbc:add:1");
+    // pick a spec -> the name form
+    const form = await run(press("rbc:add:2", member("5"), ["Shadow Priest"]));
+    expect(form.type).toBe(9);
+    expect(form.data.custom_id).toBe("rbcm:Shadow Priest");
+    expect((await run(press("rbc:add:2", member("5"), ["Bogus Spec"]))).data.content).toMatch(/Pick a spec/);
+    const saved = await run(nameForm("Shadow Priest", "  minister "));
+    expect(saved.type).toBe(7);
+    expect(saved.data.content).toContain("⭐ **Minister** - Shadow Priest");
+    expect((await run(nameForm("Holy Paladin", "x1!"))).data.content).toMatch(/doesn't look like a character name/);
+    await run(nameForm("Holy Paladin", "Lightbonk"));
+    await run(nameForm("Fury Warrior", "Smashy"));
+    expect((await store.chars(G, "5")).map((c) => [c.name, c.main])).toEqual([["Minister", true], ["Lightbonk", false], ["Smashy", false]]);
+    // another person's characters are their own
+    expect(await store.chars(G, "6")).toEqual([]);
+    // ⭐ Main: one click
+    expect((await run(press(`rb:${r.id}:main`, member("5")))).data.content).toContain("**Minister** (Shadow Priest)");
+    expect(embed(r).fields.find((f) => f.name.startsWith("🏹 Ranged"))?.value).toBe("<@5> **Minister** Shadow Priest");
+    // Healer shows the healer alt first; picking it switches character and role
+    const heal = JSON.stringify((await run(press(`rb:${r.id}:heal`, member("5")))).data.components);
+    expect(heal).toContain('"label":"Lightbonk - Holy Paladin","value":"c:Lightbonk"');
+    expect(heal).not.toContain("Minister");
+    await run(press(`rb:${r.id}:cls:heal`, member("5"), ["c:Lightbonk"]));
+    expect(await store.signup(r.id, "5")).toMatchObject({ role: "heal", cls: "Holy Paladin", char: "Lightbonk" });
+    // a character from another role can't be smuggled in
+    expect((await run(press(`rb:${r.id}:cls:tank`, member("5"), ["c:Smashy"]))).data.content).toMatch(/Pick a spec/);
+    // a plain spec clears the character
+    await run(press(`rb:${r.id}:cls:heal`, member("5"), ["Holy Priest"]));
+    expect((await store.signup(r.id, "5"))!.char).toBeNull();
+    // make main, remove (removing the main hands it to the oldest left)
+    await run(press("rbc:main", member("5"), ["Smashy"]));
+    expect((await store.chars(G, "5"))[0]).toMatchObject({ name: "Smashy", main: true });
+    const after = await run(press("rbc:del", member("5"), ["Smashy"]));
+    expect(after.data.content).not.toContain("Smashy");
+    expect((await store.chars(G, "5")).filter((c) => c.main)).toHaveLength(1);
+    // same name = update its spec
+    await run(nameForm("Discipline Priest", "Minister"));
+    expect((await store.chars(G, "5")).find((c) => c.name === "Minister")?.spec).toBe("Discipline Priest");
+  });
+});
+
 describe("who can do what", () => {
   it("creator roles (Core) create and manage their own raids; only managers touch other people's", async () => {
     const OFFICER = "111", CORE = "333";

@@ -19,19 +19,62 @@ export const panelComponents = () => [row(btn("rb:new", "Create raid", 3, "📅"
 
 export const signupComponents = (id: number) => [
   row(btn(`rb:${id}:tank`, "Tank", 1, "🛡️"), btn(`rb:${id}:heal`, "Healer", 3, "💚"),
-      btn(`rb:${id}:melee`, "Melee", 4, "🗡️"), btn(`rb:${id}:ranged`, "Ranged", 4, "🏹")),
+      btn(`rb:${id}:melee`, "Melee", 4, "🗡️"), btn(`rb:${id}:ranged`, "Ranged", 4, "🏹"), btn(`rb:${id}:main`, "Main", 1, "⭐")),
   row(btn(`rb:${id}:late`, "Late", 2, "⏰"), btn(`rb:${id}:tent`, "Tentative", 2, "❔"),
-      btn(`rb:${id}:absent`, "Absent", 2, "✖️"), btn(`rb:${id}:manage`, "Officers", 2, "⚙️")),
+      btn(`rb:${id}:absent`, "Absent", 2, "✖️"), btn(`rb:${id}:chars`, "Characters", 2, "👤"),
+      btn(`rb:${id}:manage`, "Officers", 2, "⚙️")),
 ];
 
-export const specSelect = (id: number, role: C.Role, current: string | null, icons: C.Icons) => [row({
-  type: 3, custom_id: `rb:${id}:cls:${role}`, placeholder: "Pick your spec",
-  options: C.specsFor(role).map((sp) => {
-    const eid = icons[C.emojiName(sp)];
-    return { label: sp.label, value: sp.label, default: sp.label === current,
-             ...(eid ? { emoji: { id: eid, name: C.emojiName(sp) } } : {}) };
-  }),
-})];
+const specEmoji = (spec: string, icons: C.Icons) => {
+  const sp = C.specByLabel(spec);
+  const eid = sp && icons[C.emojiName(sp)];
+  return eid ? { emoji: { id: eid, name: C.emojiName(sp!) } } : {};
+};
+
+/** The role's specs, with the person's saved characters of that role first ("c:<name>"). */
+export const specSelect = (id: number, role: C.Role, current: { cls: string | null; char: string | null },
+                           icons: C.Icons, chars: C.Char[] = []) => {
+  const mine = chars.filter((c) => C.specByLabel(c.spec)?.role === role).slice(0, 25 - C.specsFor(role).length);
+  return [row({
+    type: 3, custom_id: `rb:${id}:cls:${role}`, placeholder: mine.length ? "Pick a character or a spec" : "Pick your spec",
+    options: [
+      ...mine.map((c) => ({ label: `${c.main ? "⭐ " : ""}${c.name} - ${c.spec}`.slice(0, 100), value: `c:${c.name}`,
+                            default: current.char === c.name, ...specEmoji(c.spec, icons) })),
+      ...C.specsFor(role).map((sp) => ({ label: sp.label, value: sp.label, default: !current.char && sp.label === current.cls,
+                                         ...specEmoji(sp.label, icons) })),
+    ],
+  })];
+};
+
+/** "👤 Characters": your saved characters, add (pick a spec, then name it), make main, remove. */
+export function charsPanel(chars: C.Char[], icons: C.Icons) {
+  const list = chars.length
+    ? chars.map((c) => `${C.specIcon(c.spec, icons) || "•"} ${c.main ? "⭐ " : ""}**${c.name}** - ${c.spec}`).join("\n")
+    : "No characters saved yet.";
+  const add = (custom_id: string, placeholder: string, roles: C.Role[]) => row({
+    type: 3, custom_id, placeholder,
+    options: C.SPECS.filter((sp) => roles.includes(sp.role)).map((sp) => ({ label: sp.label, value: sp.label, ...specEmoji(sp.label, icons) })),
+  });
+  const pick = (custom_id: string, placeholder: string) => row({
+    type: 3, custom_id, placeholder, options: chars.map((c) => ({ label: `${c.name} - ${c.spec}`.slice(0, 100), value: c.name })),
+  });
+  return {
+    content: `👤 **Your characters** (this server)\n${list}\n-# ⭐ Main signs you up as your main in one click. `
+      + `Your characters also show at the top of Tank / Healer / Melee / Ranged.`,
+    components: [
+      ...(chars.length < C.MAX_CHARS ? [add("rbc:add:1", "➕ Add a tank or healer...", ["tank", "heal"]),
+                                        add("rbc:add:2", "➕ Add a melee or ranged...", ["melee", "ranged"])] : []),
+      ...(chars.length > 1 ? [pick("rbc:main", "⭐ Make main...")] : []),
+      ...(chars.length ? [pick("rbc:del", "🗑️ Remove...")] : []),
+    ],
+  };
+}
+
+export const charNameModal = (spec: string) => ({
+  custom_id: `rbcm:${spec}`, title: `New ${spec}`.slice(0, 45),
+  components: [label("Character name", { type: 4, custom_id: "name", style: 1, min_length: 2, max_length: 24,
+                                         placeholder: "Minister" }, "The same name again updates that character's spec")],
+});
 
 // The bot's spec emojis, looked up once per 10 minutes per server instance. A missing list just means no icons.
 let iconCache: { at: number; icons: C.Icons } | null = null;
@@ -123,7 +166,8 @@ export async function createRaid(d: Deps, guildId: string, creatorId: string, in
   const id = await d.store.create({ guildId, creatorId, size: roll ? roll.size : s.defaultSize, ...input,
                                     repeat: roll?.repeat ?? "none", quotas: roll ? roll.quotas : s.quotas });
   for (const su of roll?.carry ?? []) {            // carried over in the same order as last week
-    await d.store.setSignup(id, { userId: su.userId, name: su.name, role: su.role, cls: su.cls, status: su.status }, su.ts);
+    await d.store.setSignup(id, { userId: su.userId, name: su.name, role: su.role, cls: su.cls, status: su.status,
+                                  char: su.char ?? null }, su.ts);
   }
   let chatId: string | null = null;
   try {

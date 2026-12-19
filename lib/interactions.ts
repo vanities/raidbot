@@ -96,6 +96,17 @@ export async function handle(i: Interaction, d: R.Deps): Promise<Result> {
   };
 
   try {
+    if (i.type === T.MODAL && cid.startsWith("rbcm:")) {
+      const spec = cid.slice(5);
+      if (!C.specByLabel(spec)) return { body: reply("Pick a spec from the list.") };
+      const nm = C.charName(formValues(i.data?.components).name ?? "");
+      if (!nm) return { body: reply("That doesn't look like a character name (letters only, 2-24 long).") };
+      const uid = i.member.user.id;
+      const have = await d.store.chars(guildId, uid);
+      if (have.length >= C.MAX_CHARS && !have.some((c) => c.name === nm)) return { body: reply(`Up to ${C.MAX_CHARS} characters.`) };
+      await d.store.saveChar(guildId, uid, nm, spec);
+      return { body: { type: 7, data: R.charsPanel(await d.store.chars(guildId, uid), await R.icons(d)) } };
+    }
     if (i.type === T.MODAL) {
       const [, which] = cid.split(":");
       if (which === "new") {
@@ -119,6 +130,15 @@ export async function handle(i: Interaction, d: R.Deps): Promise<Result> {
       });
     }
 
+    if (i.type === T.COMPONENT && cid.startsWith("rbc:")) {
+      const uid = i.member.user.id, v = i.data?.values?.[0] ?? "";
+      if (cid.startsWith("rbc:add:")) {
+        return C.specByLabel(v) ? { body: { type: 9, data: R.charNameModal(v) } } : { body: reply("Pick a spec from the list.") };
+      }
+      if (cid === "rbc:main") await d.store.setMain(guildId, uid, v);
+      else if (cid === "rbc:del") await d.store.deleteChar(guildId, uid, v);
+      return { body: { type: 7, data: R.charsPanel(await d.store.chars(guildId, uid), await R.icons(d)) } };
+    }
     if (i.type !== T.COMPONENT || !cid.startsWith("rb:")) return { body: reply("I don't know that button.") };
     if (cid === "rb:new") {
       if (!isOfficer(i, s)) return { body: reply("Only officers can create raids.") };
@@ -133,16 +153,34 @@ export async function handle(i: Interaction, d: R.Deps): Promise<Result> {
 
     if (C.isRole(action)) {
       const cls = C.specsFor(action).some((sp) => sp.label === prev?.cls) ? prev!.cls : null;
-      return { body: reply(`${C.ROLE_ICON[action]} **${C.ROLES[action]}** for **${r.title}** - which spec?`,
-                           { components: R.specSelect(r.id, action, cls, await R.icons(d)) }) };
+      const chars = await d.store.chars(guildId, uid);
+      return { body: reply(`${C.ROLE_ICON[action]} **${C.ROLES[action]}** for **${r.title}** - which ${
+        chars.some((c) => C.specByLabel(c.spec)?.role === action) ? "character or spec" : "spec"}?`,
+        { components: R.specSelect(r.id, action, { cls, char: cls ? prev?.char ?? null : null }, await R.icons(d), chars) }) };
+    }
+    if (action === "chars") {
+      return { body: reply("", R.charsPanel(await d.store.chars(guildId, uid), await R.icons(d))) };
+    }
+    if (action === "main") {
+      const main = (await d.store.chars(guildId, uid)).find((c) => c.main);
+      const sp = main && C.specByLabel(main.spec);
+      if (!main || !sp) return { body: reply("No main saved yet - press 👤 Characters to add one.") };
+      await d.store.setSignup(r.id, { userId: uid, name: name(i), role: sp.role, cls: sp.label, char: main.name,
+                                      status: prev?.status === "late" ? "late" : "in" }, d.nowS());
+      const ic = C.specIcon(sp.label, await R.icons(d));
+      return { body: reply(`✅ Signed up for **${r.title}** as ${ic ? ic + " " : ""}**${main.name}** (${sp.label}).`),
+               after: () => R.refreshSignup(d, r.id) };
     }
     if (action === "cls") {
-      const cls = i.data?.values?.[0] ?? "";
+      const v = i.data?.values?.[0] ?? "";
+      const ch = v.startsWith("c:") ? (await d.store.chars(guildId, uid)).find((c) => c.name === v.slice(2)) : undefined;
+      const cls = ch ? ch.spec : v;
       if (!C.isRole(arg) || !C.specsFor(arg).some((sp) => sp.label === cls)) return { body: reply("Pick a spec from the list.") };
       const status = prev?.status === "late" ? "late" : "in";          // changing spec keeps "late"
-      await d.store.setSignup(r.id, { userId: uid, name: name(i), role: arg, cls, status }, d.nowS());
+      await d.store.setSignup(r.id, { userId: uid, name: name(i), role: arg, cls, char: ch?.name ?? null, status }, d.nowS());
       const ic = C.specIcon(cls, await R.icons(d));
-      return { body: update(`✅ You're signed up for **${r.title}** as ${ic ? ic + " " : ""}**${cls}** (${C.ROLES[arg]}).`),
+      const as = ch ? `**${ch.name}** - ${cls}` : `**${cls}**`;
+      return { body: update(`✅ You're signed up for **${r.title}** as ${ic ? ic + " " : ""}${as} (${C.ROLES[arg]}).`),
                after: () => R.refreshSignup(d, r.id) };
     }
     if (action === "late") {

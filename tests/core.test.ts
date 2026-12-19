@@ -55,6 +55,15 @@ describe("quotas", () => {
   });
 });
 
+describe("character names", () => {
+  it("letters only, tidied", () => {
+    expect(C.charName("minister")).toBe("Minister");
+    expect(C.charName("  Zul'jin  ")).toBe("Zul'jin");
+    expect(C.charName("Élanor")).toBe("Élanor");
+    for (const bad of ["", "a", "x1", "<@123>", "**bold**", "a".repeat(25), "-dash"]) expect(C.charName(bad)).toBeNull();
+  });
+});
+
 describe("specs", () => {
   it("has every spec once, in Discord's limits", () => {
     expect(new Set(C.SPECS.map((x) => x.key)).size).toBe(C.SPECS.length);

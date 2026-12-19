@@ -1,7 +1,7 @@
 // Storage: raids, sign-ups, per-server settings and where each server's panel lives.
 // PgStore runs on Neon (Postgres); MemStore is the same thing in memory, for tests.
 import { neon } from "@neondatabase/serverless";
-import { cleanQuotas, isIn, isRepeat, normalize, type Raid, type RaidState, type Role, type Settings, type Signup, type Status } from "./core";
+import { cleanQuotas, isIn, isRepeat, normalize, type Raid, type RaidState, type Role, type Settings, type Signup, type Status, type Char } from "./core";
 
 export type RaidPatch = Partial<Pick<Raid, "title" | "startTs" | "size" | "note" | "chatId" | "messageId" | "voiceId" |
   "state" | "keepHours" | "schedV" | "repeat" | "skipNext" | "quotas" | "eventId">>;
@@ -26,6 +26,12 @@ export interface Store {
   /** An officer's own time zone, remembered from their browser when they use the website. */
   userTz(userId: string): Promise<string | null>;
   setUserTz(userId: string, tz: string): Promise<void>;
+  /** Saved characters, main first. */
+  chars(guildId: string, userId: string): Promise<Char[]>;
+  /** Add or update (same name = same character). The first one saved becomes the main. */
+  saveChar(guildId: string, userId: string, name: string, spec: string): Promise<void>;
+  deleteChar(guildId: string, userId: string, name: string): Promise<void>;
+  setMain(guildId: string, userId: string, name: string): Promise<void>;
   setPanel(guildId: string, p: Panel): Promise<void>;
 }
 
@@ -45,6 +51,9 @@ export const SCHEMA = [
   `ALTER TABLE raids ADD COLUMN IF NOT EXISTS skip_next BOOLEAN NOT NULL DEFAULT false`,
   `ALTER TABLE raids ADD COLUMN IF NOT EXISTS quotas JSONB NOT NULL DEFAULT '{}'`,
   `ALTER TABLE raids ADD COLUMN IF NOT EXISTS event_id TEXT`,
+  `ALTER TABLE signups ADD COLUMN IF NOT EXISTS char TEXT`,
+  `CREATE TABLE IF NOT EXISTS chars(guild_id TEXT NOT NULL, user_id TEXT NOT NULL, name TEXT NOT NULL, spec TEXT NOT NULL,
+     main BOOLEAN NOT NULL DEFAULT false, created TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY(guild_id, user_id, name))`,
 ];
 
 const COLS: Record<keyof RaidPatch, string> = {
@@ -63,7 +72,7 @@ const toRaid = (r: Row, signups: Signup[]): Raid => ({
 });
 const toSignup = (r: Row): Signup => ({
   userId: String(r.user_id), name: String(r.name ?? ""), role: (r.role as Role) ?? null, cls: (r.cls as string) ?? null,
-  status: r.status as Status, ts: Number(r.ts),
+  status: r.status as Status, ts: Number(r.ts), char: (r.char as string) ?? null,
 });
 
 export class PgStore implements Store {
@@ -127,11 +136,11 @@ export class PgStore implements Store {
   }
   // changing spec, role or late keeps your place in line; coming back from tentative/absent goes to the back
   async setSignup(raidId: number, s: Omit<Signup, "ts">, nowS: number) {
-    await this.q(`INSERT INTO signups VALUES($1,$2,$3,$4,$5,$6,$7)
-      ON CONFLICT(raid_id, user_id) DO UPDATE SET name=excluded.name, role=excluded.role, cls=excluded.cls,
+    await this.q(`INSERT INTO signups(raid_id,user_id,name,role,cls,status,ts,char) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+      ON CONFLICT(raid_id, user_id) DO UPDATE SET name=excluded.name, role=excluded.role, cls=excluded.cls, char=excluded.char,
       status=excluded.status, ts=CASE WHEN signups.status=excluded.status
         OR (signups.status IN ('in','late') AND excluded.status IN ('in','late')) THEN signups.ts ELSE excluded.ts END`,
-      [raidId, s.userId, s.name, s.role, s.cls, s.status, nowS]);
+      [raidId, s.userId, s.name, s.role, s.cls, s.status, nowS, s.char ?? null]);
   }
   async panel(guildId: string) {
     const rows = await this.q("SELECT channel_id, message_id FROM panels WHERE guild_id=$1", [guildId]);
@@ -143,6 +152,25 @@ export class PgStore implements Store {
   }
   async setUserTz(userId: string, tz: string) {
     await this.q("INSERT INTO user_tz VALUES($1,$2) ON CONFLICT(user_id) DO UPDATE SET tz=excluded.tz", [userId, tz]);
+  }
+  async chars(guildId: string, userId: string) {
+    return (await this.q("SELECT name, spec, main FROM chars WHERE guild_id=$1 AND user_id=$2 ORDER BY main DESC, created",
+                         [guildId, userId])).map((r) => ({ name: String(r.name), spec: String(r.spec), main: r.main === true }));
+  }
+  async saveChar(guildId: string, userId: string, name: string, spec: string) {
+    await this.q(`INSERT INTO chars(guild_id,user_id,name,spec,main) VALUES($1,$2,$3,$4,
+                    NOT EXISTS(SELECT 1 FROM chars WHERE guild_id=$1 AND user_id=$2 AND main))
+                  ON CONFLICT(guild_id,user_id,name) DO UPDATE SET spec=excluded.spec`, [guildId, userId, name, spec]);
+  }
+  async deleteChar(guildId: string, userId: string, name: string) {
+    await this.q("DELETE FROM chars WHERE guild_id=$1 AND user_id=$2 AND name=$3", [guildId, userId, name]);
+    // removed the main: the oldest left takes over
+    await this.q(`UPDATE chars SET main=true WHERE guild_id=$1 AND user_id=$2 AND NOT EXISTS
+                  (SELECT 1 FROM chars WHERE guild_id=$1 AND user_id=$2 AND main)
+                  AND created=(SELECT min(created) FROM chars WHERE guild_id=$1 AND user_id=$2)`, [guildId, userId]);
+  }
+  async setMain(guildId: string, userId: string, name: string) {
+    await this.q("UPDATE chars SET main=(name=$3) WHERE guild_id=$1 AND user_id=$2", [guildId, userId, name]);
   }
   async setPanel(guildId: string, p: Panel) {
     await this.q(`INSERT INTO panels VALUES($1,$2,$3) ON CONFLICT(guild_id) DO UPDATE
@@ -199,5 +227,23 @@ export class MemStore implements Store {
   tzs = new Map<string, string>();
   async userTz(u: string) { return this.tzs.get(u) ?? null; }
   async setUserTz(u: string, tz: string) { this.tzs.set(u, tz); }
+  charMap = new Map<string, Char[]>();
+  async chars(g: string, u: string) {
+    return [...(this.charMap.get(`${g}/${u}`) ?? [])].sort((a, b) => Number(b.main) - Number(a.main));
+  }
+  async saveChar(g: string, u: string, name: string, spec: string) {
+    const l = this.charMap.get(`${g}/${u}`) ?? [];
+    const c = l.find((x) => x.name === name);
+    if (c) c.spec = spec; else l.push({ name, spec, main: !l.some((x) => x.main) });
+    this.charMap.set(`${g}/${u}`, l);
+  }
+  async deleteChar(g: string, u: string, name: string) {
+    const l = (this.charMap.get(`${g}/${u}`) ?? []).filter((x) => x.name !== name);
+    if (l.length && !l.some((x) => x.main)) l[0].main = true;
+    this.charMap.set(`${g}/${u}`, l);
+  }
+  async setMain(g: string, u: string, name: string) {
+    for (const x of this.charMap.get(`${g}/${u}`) ?? []) x.main = x.name === name;
+  }
   async setPanel(g: string, p: Panel) { this.panels.set(g, p); }
 }

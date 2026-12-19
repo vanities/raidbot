@@ -283,7 +283,16 @@ export function cleanQuotas(q: unknown): Quotas {
   }
   return out;
 }
-export type Signup = { userId: string; name: string; role: Role | null; cls: string | null; status: Status; ts: number };
+export type Signup = { userId: string; name: string; role: Role | null; cls: string | null; status: Status; ts: number;
+                       char?: string | null };      // the saved character they signed up as (cls = its spec)
+/** A saved character: name + spec. One per person may be their main. */
+export type Char = { name: string; spec: string; main: boolean };
+export const MAX_CHARS = 10;
+/** WoW-style names: letters (accents too), 2-24 long; spaces, - and ' allowed inside. Null if not a name. */
+export function charName(raw: string) {
+  const n = raw.trim().replace(/\s+/g, " ");
+  return /^\p{L}[\p{L}' -]{0,22}\p{L}$/u.test(n) ? n.charAt(0).toUpperCase() + n.slice(1) : null;
+}
 export type RaidState = "open" | "live" | "done";
 /** Weekly repeat: when a raid ends, next week's is posted - with fresh sign-ups, or with this week's carried over. */
 export type Repeat = "none" | "fresh" | "carry";
@@ -333,7 +342,8 @@ export function split(all: Signup[], size: number | null, quotas: Quotas = {}) {
 }
 
 const line = (s: Signup, icons: Icons, withRole = false) =>
-  [specIcon(s.cls, icons), `<@${s.userId}>`, withRole && s.role ? ROLE_ICON[s.role] : "", s.cls ?? "",
+  [specIcon(s.cls, icons), `<@${s.userId}>`, s.char ? `**${s.char.replace(/[*_~`|\\]/g, "")}**` : "",
+   withRole && s.role ? ROLE_ICON[s.role] : "", s.cls ?? "",
    s.status === "late" ? "⏰ late" : ""].filter(Boolean).join(" ");
 
 /** Embed field values max out at 1024 characters: spill into "(cont.)" fields. */
