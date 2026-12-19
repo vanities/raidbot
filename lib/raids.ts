@@ -309,7 +309,8 @@ export async function refreshSignup(d: Deps, raidId: number) {
   const r = await d.store.get(raidId);
   if (!r?.chatId || !r.messageId || r.state === "done") return;
   const s = await d.store.settings(r.guildId);
-  await d.discord.edit(r.chatId, r.messageId, { embeds: [C.signupEmbed(r, s, await icons(d))] }).catch((e) => { if (!gone(e)) throw e; });
+  // the buttons too, so posts made before an update get the new ones
+  await d.discord.edit(r.chatId, r.messageId, { embeds: [C.signupEmbed(r, s, await icons(d))], components: signupComponents(r.id) }).catch((e) => { if (!gone(e)) throw e; });
 }
 
 // ---------------------------------------------------------------- the panel
