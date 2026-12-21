@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "env:push": "node scripts/env-push.mjs",
     "deploy": "vercel deploy --prod --yes",
-    "emojis": "node scripts/emojis.mjs"
+    "emojis": "node scripts/emojis.mjs",
+    "refresh": "node --env-file=.env --import tsx scripts/refresh.ts"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2",
@@ -26,6 +27,7 @@
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "tsx": "^4.23.16",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2"
   }
