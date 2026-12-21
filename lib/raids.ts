@@ -19,7 +19,7 @@ export const panelComponents = () => [row(btn("rb:new", "Create raid", 3, "📅"
 
 export const signupComponents = (id: number) => [
   row(btn(`rb:${id}:tank`, "Tank", 1, "🛡️"), btn(`rb:${id}:heal`, "Healer", 3, "💚"),
-      btn(`rb:${id}:melee`, "Melee", 4, "🗡️"), btn(`rb:${id}:ranged`, "Ranged", 4, "🏹"), btn(`rb:${id}:main`, "Use Main", 1, "⭐")),
+      btn(`rb:${id}:melee`, "Melee", 4, "🗡️"), btn(`rb:${id}:ranged`, "Ranged", 4, "🏹"), btn(`rb:${id}:pick`, "Select char", 1, "👤")),
   row(btn(`rb:${id}:late`, "Late", 2, "⏰"), btn(`rb:${id}:tent`, "Tentative", 2, "❔"),
       btn(`rb:${id}:absent`, "Absent", 2, "✖️"),
       btn(`rb:${id}:manage`, "Officers", 2, "⚙️")),
@@ -59,7 +59,7 @@ export function charsPanel(chars: C.Char[], icons: C.Icons) {
     type: 3, custom_id, placeholder, options: chars.map((c) => ({ label: `${c.name} - ${c.spec}`.slice(0, 100), value: c.name })),
   });
   return {
-    content: `👤 **Your characters** (this server)\n${list}\n-# ⭐ Use Main signs you up as your main in one click. `
+    content: `👤 **Your characters** (this server)\n${list}\n-# 👤 Select char on a raid signs you up as any of these. `
       + `Your characters also show at the top of Tank / Healer / Melee / Ranged.`,
     components: [
       ...(chars.length < C.MAX_CHARS ? [add("rbc:add:1", "➕ Add a tank or healer...", ["tank", "heal"]),
@@ -78,7 +78,19 @@ export const charNameModal = (spec: string, raidId?: number, guess?: string) => 
                      "The same name again updates that character's spec")],
 });
 
-/** Under "You're signed up as <spec>": save it as a character, to pick it (or ⭐ Use Main) next time. */
+/** "Select char": every saved character (main first), pick one to sign up as it. */
+export const charPicker = (raidId: number, chars: C.Char[], current: string | null, icons: C.Icons) => [
+  row({ type: 3, custom_id: `rb:${raidId}:pickc`, placeholder: "Sign up as...",
+        options: [...chars].sort((a, b) => Number(b.main) - Number(a.main)).slice(0, 25).map((c) => {
+          const sp = C.specByLabel(c.spec);
+          return { label: `${c.main ? "⭐ " : ""}${c.name}`.slice(0, 100), value: c.name,
+                   description: `${c.spec}${sp ? ` - ${C.ROLES[sp.role]}` : ""}`.slice(0, 100),
+                   default: c.name === current, ...specEmoji(c.spec, icons) };
+        }) }),
+  row(btn(`rb:${raidId}:chars`, "Add / remove characters", 2, "✏️")),
+];
+
+/** Under "You're signed up as <spec>": save it as a character, to pick it (👤 Select char) next time. */
 export const saveCharRow = (raidId: number, spec: string | null) =>
   [row(...(spec ? [btn(`rbs:${raidId}:${spec}`.slice(0, 100), "Save as a character", 3, "💾")] : []),
        btn(`rb:${raidId}:chars`, "My characters", 2, "👤"))];

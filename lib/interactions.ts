@@ -112,7 +112,7 @@ export async function handle(i: Interaction, d: R.Deps): Promise<Result> {
         const ic = C.specIcon(spec, await R.icons(d));
         const isMain = chars.find((c) => c.name === nm)?.main;
         const msg = `💾 Saved ${ic ? ic + " " : ""}**${nm}** (${spec})${isMain ? " as your ⭐ main" : ""}. `
-          + (isMain ? "Next time just press **⭐ Use Main**." : "It's at the top of the spec list next time.");
+          + "Next time just press **👤 Select char**.";
         if (su && su.cls === spec) {
           await d.store.setSignup(raid!.id, { ...su, char: nm }, su.ts);
           return { body: update(msg), after: () => R.refreshSignup(d, raid!.id) };
@@ -181,18 +181,25 @@ export async function handle(i: Interaction, d: R.Deps): Promise<Result> {
     if (action === "chars") {
       return { body: reply("", R.charsPanel(await d.store.chars(guildId, uid), await R.icons(d))) };
     }
-    if (action === "main") {
-      const main = (await d.store.chars(guildId, uid)).find((c) => c.main);
-      const sp = main && C.specByLabel(main.spec);
-      if (!main || !sp) {
-        const p = R.charsPanel(await d.store.chars(guildId, uid), await R.icons(d));
-        return { body: reply(`⭐ **No main saved yet.** Add your character below (the first one is your main), then press **⭐ Use Main** again.\n\n${p.content}`, { components: p.components }) };
+    if (action === "pick" || action === "main") {             // "main": the button's old name, on posts not yet redrawn
+      const chars = await d.store.chars(guildId, uid);
+      if (!chars.length) {
+        const p = R.charsPanel(chars, await R.icons(d));
+        return { body: reply(`👤 **No characters saved yet.** Add one below, then press **👤 Select char** again.\n\n${p.content}`,
+                             { components: p.components }) };
       }
-      await d.store.setSignup(r.id, { userId: uid, name: name(i), role: sp.role, cls: sp.label, char: main.name,
+      return { body: reply(`👤 Which character for **${r.title}**?`,
+                           { components: R.charPicker(r.id, chars, prev?.char ?? null, await R.icons(d)) }) };
+    }
+    if (action === "pickc") {
+      const ch = (await d.store.chars(guildId, uid)).find((c) => c.name === i.data?.values?.[0]);
+      const sp = ch && C.specByLabel(ch.spec);
+      if (!ch || !sp) return { body: reply("That character isn't saved any more - press 👤 Select char again.") };
+      await d.store.setSignup(r.id, { userId: uid, name: name(i), role: sp.role, cls: sp.label, char: ch.name,
                                       status: prev?.status === "late" ? "late" : "in" }, d.nowS());
       const ic = C.specIcon(sp.label, await R.icons(d));
-      return { body: reply(`✅ Signed up for **${r.title}** as ${ic ? ic + " " : ""}**${main.name}** (${sp.label}).`,
-                           { components: R.saveCharRow(r.id, null) }),
+      return { body: update(`✅ Signed up for **${r.title}** as ${ic ? ic + " " : ""}**${ch.name}** - ${sp.label} (${C.ROLES[sp.role]}).`,
+                            R.saveCharRow(r.id, null)),
                after: () => R.refreshSignup(d, r.id) };
     }
     if (action === "cls") {

@@ -323,10 +323,10 @@ describe("saved characters", () => {
     expect(JSON.stringify(R.signupComponents(r.id))).not.toContain(":chars");             // not on the post itself
   });
 
-  it("add (spec, then name), first is main, alts, make main, remove; Main signs up in one click", async () => {
+  it("add (spec, then name), first is main, alts, make main, remove; Select char signs up in one click", async () => {
     const r = await createHyjal();
-    expect((await run(press(`rb:${r.id}:main`, member("5")))).data.content).toMatch(/No main saved yet/);
-    expect(JSON.stringify((await run(press(`rb:${r.id}:main`, member("5")))).data.components)).toContain("rbc:add:1");  // the add-character menus, right there
+    expect((await run(press(`rb:${r.id}:pick`, member("5")))).data.content).toMatch(/No characters saved yet/);
+    expect(JSON.stringify((await run(press(`rb:${r.id}:pick`, member("5")))).data.components)).toContain("rbc:add:1");  // the add-character menus, right there
     const panel = await run(press(`rb:${r.id}:chars`, member("5")));
     expect(panel.data.content).toContain("No characters saved yet.");
     expect(JSON.stringify(panel.data.components)).toContain("rbc:add:1");
@@ -344,8 +344,13 @@ describe("saved characters", () => {
     expect((await store.chars(G, "5")).map((c) => [c.name, c.main])).toEqual([["Minister", true], ["Lightbonk", false], ["Smashy", false]]);
     // another person's characters are their own
     expect(await store.chars(G, "6")).toEqual([]);
-    // ⭐ Main: one click
-    expect((await run(press(`rb:${r.id}:main`, member("5")))).data.content).toContain("**Minister** (Shadow Priest)");
+    // 👤 Select char: every character, main first; picking one signs up as it
+    const picker = await run(press(`rb:${r.id}:pick`, member("5")));
+    const opts = (picker.data.components as { components: { options?: { value: string; label: string; description: string }[] }[] }[])[0].components[0].options!;
+    expect(opts.map((o) => [o.label, o.description])).toEqual([["⭐ Minister", "Shadow Priest - Ranged"],
+      ["Lightbonk", "Holy Paladin - Healer"], ["Smashy", "Fury Warrior - Melee"]]);
+    expect((await run(press(`rb:${r.id}:pickc`, member("5"), ["Minister"]))).data.content).toContain("**Minister** - Shadow Priest (Ranged)");
+    expect((await run(press(`rb:${r.id}:main`, member("5")))).data.content).toContain("Which character");   // old posts' button still works
     expect(embed(r).fields.find((f) => f.name.startsWith("🏹 Ranged"))?.value).toBe("`1` **Minister**");
     // Healer shows the healer alt first; picking it switches character and role
     const heal = JSON.stringify((await run(press(`rb:${r.id}:heal`, member("5")))).data.components);
