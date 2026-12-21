@@ -161,7 +161,7 @@ export type RaidInput = { title: string; startTs: number; keepHours: number; not
 /** For next week's copy of a repeating raid. */
 type Rollover = { size: number | null; repeat: C.Repeat; carry: C.Signup[]; quotas: C.Quotas };
 
-export async function createRaid(d: Deps, guildId: string, creatorId: string, input: RaidInput, roll?: Rollover) {
+export async function createRaid(d: Deps, guildId: string, creatorId: string, input: RaidInput & { creatorName?: string }, roll?: Rollover) {
   const s = await d.store.settings(guildId);
   const id = await d.store.create({ guildId, creatorId, size: roll ? roll.size : s.defaultSize, ...input,
                                     repeat: roll?.repeat ?? "none", quotas: roll ? roll.quotas : s.quotas });
@@ -290,7 +290,7 @@ export async function endRaid(d: Deps, raidId: number) {
     const s = await d.store.settings(r.guildId);
     const carry = r.repeat === "carry" ? r.signups.filter((x) => x.status !== "absent") : [];
     await createRaid(d, r.guildId, r.creatorId,
-      { title: r.title, startTs: C.nextStart(r, s, d.nowS()), keepHours: r.keepHours, note: r.note },
+      { title: r.title, startTs: C.nextStart(r, s, d.nowS()), keepHours: r.keepHours, note: r.note, creatorName: r.creatorName },
       { size: r.size, repeat: r.repeat, carry, quotas: r.quotas })
       .catch((e) => console.error(`raid ${r.id}: couldn't post next week's`, e));
   }

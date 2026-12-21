@@ -6,7 +6,7 @@ import { cleanQuotas, isIn, isRepeat, normalize, type Raid, type RaidState, type
 export type RaidPatch = Partial<Pick<Raid, "title" | "startTs" | "size" | "note" | "chatId" | "messageId" | "voiceId" |
   "state" | "keepHours" | "schedV" | "repeat" | "skipNext" | "quotas" | "eventId">>;
 export type NewRaid = Pick<Raid, "guildId" | "title" | "startTs" | "size" | "note" | "creatorId" | "keepHours">
-  & Partial<Pick<Raid, "repeat" | "quotas">>;
+  & Partial<Pick<Raid, "repeat" | "quotas" | "creatorName">>;
 export type Panel = { channelId: string; messageId: string };
 
 export interface Store {
@@ -52,6 +52,7 @@ export const SCHEMA = [
   `ALTER TABLE raids ADD COLUMN IF NOT EXISTS quotas JSONB NOT NULL DEFAULT '{}'`,
   `ALTER TABLE raids ADD COLUMN IF NOT EXISTS event_id TEXT`,
   `ALTER TABLE signups ADD COLUMN IF NOT EXISTS char TEXT`,
+  `ALTER TABLE raids ADD COLUMN IF NOT EXISTS creator_name TEXT NOT NULL DEFAULT ''`,
   `CREATE TABLE IF NOT EXISTS chars(guild_id TEXT NOT NULL, user_id TEXT NOT NULL, name TEXT NOT NULL, spec TEXT NOT NULL,
      main BOOLEAN NOT NULL DEFAULT false, created TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY(guild_id, user_id, name))`,
 ];
@@ -65,7 +66,7 @@ type Row = Record<string, unknown>;
 const toRaid = (r: Row, signups: Signup[]): Raid => ({
   id: Number(r.id), guildId: String(r.guild_id), title: String(r.title), startTs: Number(r.start_ts),
   size: r.size == null ? null : Number(r.size), note: String(r.note ?? ""), chatId: (r.chat_id as string) ?? null,
-  messageId: (r.message_id as string) ?? null, voiceId: (r.voice_id as string) ?? null, creatorId: String(r.creator_id),
+  messageId: (r.message_id as string) ?? null, voiceId: (r.voice_id as string) ?? null, creatorId: String(r.creator_id), creatorName: String(r.creator_name ?? ""),
   state: r.state as RaidState, keepHours: Number(r.keep_hours), schedV: Number(r.sched_v), signups,
   repeat: isRepeat(r.repeat) ? r.repeat : "none", skipNext: r.skip_next === true,
   quotas: cleanQuotas(r.quotas), eventId: (r.event_id as string) ?? null,
@@ -95,10 +96,10 @@ export class PgStore implements Store {
                  [guildId, JSON.stringify(normalize(s))]);
   }
   async create(r: NewRaid) {
-    const rows = await this.q(`INSERT INTO raids(guild_id,title,start_ts,size,note,creator_id,keep_hours,repeat,quotas)
-                               VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+    const rows = await this.q(`INSERT INTO raids(guild_id,title,start_ts,size,note,creator_id,keep_hours,repeat,quotas,creator_name)
+                               VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
                               [r.guildId, r.title, r.startTs, r.size, r.note, r.creatorId, r.keepHours, r.repeat ?? "none",
-                               JSON.stringify(r.quotas ?? {})]);
+                               JSON.stringify(r.quotas ?? {}), r.creatorName ?? ""]);
     return Number(rows[0].id);
   }
   private async withSignups(rows: Row[]) {

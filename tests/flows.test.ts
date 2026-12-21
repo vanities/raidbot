@@ -357,6 +357,7 @@ describe("who can do what", () => {
     await run(submit("rbm:new", { inst: "Blackmaw Hold", title: "", day: "2026-12-19", time: "20:00" }, core1));
     const [r] = await store.active(G);
     expect(r.creatorId).toBe("21");
+    expect(r.creatorName).toBe("User 21");
     // another Core member can't edit, end, repeat or open voice on it
     for (const a of ["manage", "edit", "end", "opennow", "skip"]) {
       expect((await run(press(`rb:${r.id}:${a}`, core2))).data.content).toMatch(/Only officers/);

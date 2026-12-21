@@ -114,7 +114,7 @@ export async function handle(i: Interaction, d: R.Deps): Promise<Result> {
         const { tz } = await formTz(d, i.member.user.id, s);
         const input = readForm(i, s.keepHours, tz, nowMs);
         return formDone(async () => {
-          const r = await R.createRaid(d, guildId, i.member!.user.id, input);
+          const r = await R.createRaid(d, guildId, i.member!.user.id, { ...input, creatorName: name(i) });
           return `✅ Created <#${r.chatId}>.\n**Starts:** ${when(r.startTs, s, tz)}\n`
             + `Voice opens ${s.leadMin} min before and pings everyone signed up. Both channels are deleted <t:${C.endTs(r)}:F>.`;
         });

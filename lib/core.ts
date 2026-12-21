@@ -302,7 +302,7 @@ export const REPEAT_LABEL: Record<Repeat, string> = {
 };
 export type Raid = {
   id: number; guildId: string; title: string; startTs: number; size: number | null; note: string;
-  chatId: string | null; messageId: string | null; voiceId: string | null; creatorId: string;
+  chatId: string | null; messageId: string | null; voiceId: string | null; creatorId: string; creatorName?: string;
   state: RaidState; keepHours: number; schedV: number; signups: Signup[];
   repeat: Repeat; skipNext: boolean;     // weekly repeat, and "skip next week" (one time)
   quotas: Quotas;
@@ -362,6 +362,15 @@ export function fieldsFor(name: string, lines: string[], inline = false) {
   return out;
 }
 
+/** The raid's name in letter tiles (the bot's rb_l_* emojis), or null if a tile is missing or it's too long to fit. */
+export function banner(title: string, icons: Icons, max = 24) {
+  const words = title.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter(Boolean);
+  if (!words.length || words.join("").length > max) return null;
+  const tile = (c: string) => icons[`rb_l_${c}`] ? `<:rb_l_${c}:${icons[`rb_l_${c}`]}>` : null;
+  const out = words.map((w) => [...w].map(tile));
+  return out.some((w) => w.includes(null)) ? null : out.map((w) => w.join("")).join("\u2003");
+}
+
 /** Roles laid out like a raid sheet: Tank | Melee | Ranged on one row, Healer under Tank. */
 const COLUMNS: Role[] = ["tank", "melee", "ranged", "heal"];
 
@@ -370,7 +379,11 @@ export function signupEmbed(r: Raid, s: Settings, icons: Icons = {}) {
   const n = g.tank.length + g.heal.length + g.melee.length + g.ranged.length;
   const order = new Map([...r.signups].filter((x) => x.status !== "absent").sort((a, b) => a.ts - b.ts)
     .map((x, i) => [x.userId, i + 1] as const));
+  const tiles = banner(r.title, icons);
+  const by = clean(r.creatorName ?? "") ? `**${clean(r.creatorName!)}**` : `<@${r.creatorId}>`;
   const desc = [
+    ...(tiles ? [tiles, ""] : []),
+    `🚩 ${by}`,
     `📅 ${showTime(r.startTs, s)}`,
     `👥 **${n}${r.size ? `/${r.size}` : ""}** signed up${r.repeat !== "none" ? ` · 🔁 Weekly${r.skipNext ? " (next week skipped)" : ""}` : ""}`,
   ];
@@ -380,11 +393,11 @@ export function signupEmbed(r: Raid, s: Settings, icons: Icons = {}) {
   desc.push(`-# ${r.state === "live" && r.voiceId ? "" : `Voice opens ${s.leadMin} min before and pings everyone signed up · `}Channels are deleted <t:${endTs(r)}:R>`);
   const head = (k: Role) => `${ROLE_ICON[k]} ${ROLES[k]} (${g[k].length}${r.quotas[k] !== undefined ? `/${r.quotas[k]}` : ""})`;
   let fields = COLUMNS.flatMap((k) => fieldsFor(head(k), g[k].map((x) => line(x, order.get(x.userId), icons)), true));
-  const list = (xs: Signup[]) => xs.map((x) => `${x.role ? ROLE_ICON[x.role] : ""}${who(x)}`).join(", ");
+  const list = (xs: Signup[]) => xs.map((x) => `${x.role ? ROLE_ICON[x.role] + " " : ""}${who(x)}`).join(", ");
   if (g.bench.length) fields = fields.concat(fieldsFor(`🪑 Bench (${g.bench.length})`, g.bench.map((x) => line(x, order.get(x.userId), icons, true))));
   if (g.tentative.length) fields = fields.concat(fieldsFor(`❔ Tentative (${g.tentative.length})`, [list(g.tentative)]));
   if (g.absent.length) fields = fields.concat(fieldsFor(`✖️ Absent (${g.absent.length})`, [list(g.absent)]));
-  return { title: r.title.slice(0, 256), description: desc.join("\n").slice(0, 4096), fields: fields.slice(0, 25),
+  return { ...(tiles ? {} : { title: r.title.slice(0, 256) }), description: desc.join("\n").slice(0, 4096), fields: fields.slice(0, 25),
            color: r.state === "live" ? 0x57f287 : 0xfee75c };
 }
 

@@ -175,13 +175,25 @@ describe("roster", () => {
     expect(f["🗡️ Melee (0)"]).toBe("\u200b");
     expect(e.fields.slice(0, 4).map((x) => [x.name.split(" ")[1], x.inline])).toEqual(
       [["Tank", true], ["Melee", true], ["Ranged", true], ["Healer", true]]);   // Tank | Melee | Ranged, Healer under Tank
-    expect(JSON.stringify(e)).not.toContain("<@");
+    expect(JSON.stringify(e.fields)).not.toContain("<@");
     // a spec with an uploaded icon shows it first
     const withIcon = C.signupEmbed(raid({ signups: [su("1", "ranged", "Shadow Priest", "in", 1)] }), S, { rb_shadow_priest: "55" });
     expect(withIcon.fields.find((x) => x.name === "🏹 Ranged (1)")?.value).toBe("<:rb_shadow_priest:55> `1` **n1**");
     expect(f["🪑 Bench (1)"]).toBe("🗡️ `2` **n2** Combat Rogue");
-    expect(f["❔ Tentative (1)"]).toBe("💚n3");
+    expect(f["❔ Tentative (1)"]).toBe("💚 n3");
     expect(f["🛡️ Tank (0)"]).toBe("\u200b");
+    // the creator's flag: their name, or a mention for raids made before names were kept
+    expect(e.description).toContain("🚩 <@42>");
+    expect(C.signupEmbed(raid({ creatorName: "Salt" }), S).description).toContain("🚩 **Salt**");
+    // the title in letter tiles once the bot has them; plain title otherwise
+    const L = Object.fromEntries([..."abcdefghijklmnopqrstuvwxyz0123456789"].map((c, i) => [`rb_l_${c}`, String(100 + i)]));
+    const lettered = C.signupEmbed(raid({ title: "Salt 10m" }), S, L);
+    expect(lettered.description.split("\n")[0]).toBe("<:rb_l_s:118><:rb_l_a:100><:rb_l_l:111><:rb_l_t:119>\u2003<:rb_l_1:127><:rb_l_0:126><:rb_l_m:112>");
+    expect(lettered.title).toBeUndefined();
+    expect(e.title).toBe("Hyjal");
+    expect(C.banner("Hyjal - Clean-up!", L)).toContain("\u2003");                       // punctuation splits words
+    expect(C.banner("A".repeat(25), L)).toBeNull();                                      // too long: plain title
+    expect(C.banner("Hyjal", { rb_l_h: "1" })).toBeNull();                               // a tile missing: plain title
     // names can't break the formatting or ping anyone
     const odd = C.signupEmbed(raid({ signups: [{ ...su("1", "tank", null, "in", 1), name: "**@everyone** <@2>" }] }), S);
     expect(odd.fields[0].value).toBe("`1` **everyone 2**");
