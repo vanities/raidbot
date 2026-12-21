@@ -231,9 +231,9 @@ describe("signing up", () => {
     await run(press(`rb:${r.id}:cls:ranged`, member("2"), ["Fire Mage"]));
     await run(press(`rb:${r.id}:cls:melee`, member("3"), ["Combat Rogue"]));
     const post = discord.messages.get(r.messageId!)!.body as { embeds: { description: string; fields: { name: string; value: string }[] }[] };
-    expect(post.embeds[0].description).toContain("**Signed up:** 2/2");
-    expect(post.embeds[0].fields.find((f) => f.name === "💚 Healer (1)")?.value).toBe("<:rb_holy_priest:901> <@1> Holy Priest");
-    expect(post.embeds[0].fields.find((f) => f.name === "Bench (1)")?.value).toBe("<@3> 🗡️ Combat Rogue");
+    expect(post.embeds[0].description).toContain("👥 **2/2** signed up");
+    expect(post.embeds[0].fields.find((f) => f.name === "💚 Healer (1)")?.value).toBe("<:rb_holy_priest:901> `1` **User 1**");
+    expect(post.embeds[0].fields.find((f) => f.name === "🪑 Bench (1)")?.value).toBe("🗡️ `3` **User 3** Combat Rogue");
     // a spec that doesn't fit the role is refused
     expect((await run(press(`rb:${r.id}:cls:tank`, member("4"), ["Fire Mage"]))).data.content).toMatch(/Pick a spec/);
     await run(press(`rb:${r.id}:tent`, member("1")));
@@ -254,17 +254,17 @@ describe("roster extras", () => {
     await run(press(`rb:${r.id}:cls:tank`, member("2"), ["Feral (Bear) Druid"]));   // 2nd tank: over the quota
     await run(press(`rb:${r.id}:cls:melee`, member("3"), ["Fury Warrior"]));
     const embed = () => (discord.messages.get(r.messageId!)!.body as { embeds: { description: string; fields: { name: string; value: string }[] }[] }).embeds[0];
-    expect(embed().fields.find((f) => f.name === "🛡️ Tank (1/1)")?.value).toContain("<@1>");
-    expect(embed().fields.find((f) => f.name === "Bench (1)")?.value).toContain("<@2>");
-    expect(embed().description).toContain("🛡️ 1/1 · 💚 0/2 · 🗡️ 1 · 🏹 0");
+    expect(embed().fields.find((f) => f.name === "🛡️ Tank (1/1)")?.value).toContain("**User 1**");
+    expect(embed().fields.find((f) => f.name === "🪑 Bench (1)")?.value).toContain("**User 2**");
+    expect(embed().fields.find((f) => f.name === "💚 Healer (0/2)")).toBeTruthy();
     // Late: needs a role first; keeps the spot; pressing again = on time
     expect((await run(press(`rb:${r.id}:late`, member("9")))).data.content).toMatch(/role first/);
     expect((await run(press(`rb:${r.id}:late`, member("1")))).data.content).toMatch(/Marked late/);
-    expect(embed().fields.find((f) => f.name === "🛡️ Tank (1/1)")?.value).toBe("<@1> Protection Warrior ⏰ late");
+    expect(embed().fields.find((f) => f.name === "🛡️ Tank (1/1)")?.value).toBe("`1` **User 1** ⏰");
     await run(press(`rb:${r.id}:cls:tank`, member("1"), ["Protection Warrior"]));      // changing spec keeps "late"
     expect((await store.signup(r.id, "1"))!.status).toBe("late");
     expect((await run(press(`rb:${r.id}:late`, member("1")))).data.content).toMatch(/On time/);
-    expect(embed().fields.find((f) => f.name === "🛡️ Tank (1/1)")?.value).toBe("<@1> Protection Warrior");
+    expect(embed().fields.find((f) => f.name === "🛡️ Tank (1/1)")?.value).toBe("`1` **User 1**");
     expect(C.pingIds((await store.get(r.id))!)).toContain("1");
   });
 
@@ -323,7 +323,7 @@ describe("saved characters", () => {
     expect(await store.chars(G, "6")).toEqual([]);
     // ⭐ Main: one click
     expect((await run(press(`rb:${r.id}:main`, member("5")))).data.content).toContain("**Minister** (Shadow Priest)");
-    expect(embed(r).fields.find((f) => f.name.startsWith("🏹 Ranged"))?.value).toBe("<@5> **Minister** Shadow Priest");
+    expect(embed(r).fields.find((f) => f.name.startsWith("🏹 Ranged"))?.value).toBe("`1` **Minister**");
     // Healer shows the healer alt first; picking it switches character and role
     const heal = JSON.stringify((await run(press(`rb:${r.id}:heal`, member("5")))).data.components);
     expect(heal).toContain('"label":"Lightbonk - Holy Paladin","value":"c:Lightbonk"');

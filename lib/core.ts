@@ -341,16 +341,20 @@ export function split(all: Signup[], size: number | null, quotas: Quotas = {}) {
   };
 }
 
-const line = (s: Signup, icons: Icons, withRole = false) =>
-  [specIcon(s.cls, icons), `<@${s.userId}>`, s.char ? `**${s.char.replace(/[*_~`|\\]/g, "")}**` : "",
-   withRole && s.role ? ROLE_ICON[s.role] : "", s.cls ?? "",
-   s.status === "late" ? "⏰ late" : ""].filter(Boolean).join(" ");
+const clean = (t: string) => t.replace(/[*_~`|\\<>@#:]/g, "").trim();
+/** The name on the roster: the character they signed up as, else their server name. */
+export const who = (s: Signup) => clean(s.char || s.name || "") || "someone";
+
+/** Roster line in a role column: spec icon, sign-up order, name. Short, so three columns fit side by side. */
+const line = (s: Signup, n: number | undefined, icons: Icons, withRole = false) =>
+  [specIcon(s.cls, icons) || (withRole && s.role ? ROLE_ICON[s.role] : ""), n ? `\`${n}\`` : "", `**${who(s)}**`,
+   withRole ? (s.cls ?? "") : "", s.status === "late" ? "⏰" : ""].filter(Boolean).join(" ");
 
 /** Embed field values max out at 1024 characters: spill into "(cont.)" fields. */
-export function fieldsFor(name: string, lines: string[]) {
-  const out: { name: string; value: string; inline: false }[] = [];
+export function fieldsFor(name: string, lines: string[], inline = false) {
+  const out: { name: string; value: string; inline: boolean }[] = [];
   let cur = "";
-  const push = () => out.push({ name: out.length ? `${name} (cont.)` : name, value: cur || "-", inline: false });
+  const push = () => out.push({ name: out.length ? `${name} (cont.)` : name, value: cur || "\u200b", inline });
   for (const ln of lines) {
     if (cur && cur.length + 1 + ln.length > 1024) { push(); cur = ln; } else cur = cur ? `${cur}\n${ln}` : ln;
   }
@@ -358,26 +362,28 @@ export function fieldsFor(name: string, lines: string[]) {
   return out;
 }
 
+/** Roles laid out like a raid sheet: Tank | Melee | Ranged on one row, Healer under Tank. */
+const COLUMNS: Role[] = ["tank", "melee", "ranged", "heal"];
+
 export function signupEmbed(r: Raid, s: Settings, icons: Icons = {}) {
   const g = split(r.signups, r.size, r.quotas);
   const n = g.tank.length + g.heal.length + g.melee.length + g.ranged.length;
+  const order = new Map([...r.signups].filter((x) => x.status !== "absent").sort((a, b) => a.ts - b.ts)
+    .map((x, i) => [x.userId, i + 1] as const));
   const desc = [
-    `**When:** ${showTime(r.startTs, s)}`,
-    r.size ? `**Signed up:** ${n}/${r.size}` : `**Signed up:** ${n}`,
-    (Object.keys(ROLES) as Role[]).map((k) => `${ROLE_ICON[k]} ${g[k].length}${r.quotas[k] !== undefined ? `/${r.quotas[k]}` : ""}`)
-      .join(" · "),
+    `📅 ${showTime(r.startTs, s)}`,
+    `👥 **${n}${r.size ? `/${r.size}` : ""}** signed up${r.repeat !== "none" ? ` · 🔁 Weekly${r.skipNext ? " (next week skipped)" : ""}` : ""}`,
   ];
-  if (r.repeat !== "none") desc.push(`🔁 Weekly${r.skipNext ? " - next week is skipped" : ""}`);
   if (r.note) desc.push("", r.note);
   desc.push("");
   if (r.state === "live" && r.voiceId) desc.push(`🔊 **Voice is open:** <#${r.voiceId}>`);
-  else desc.push(`-# Voice opens ${s.leadMin} min before the start and pings everyone signed up.`);
-  desc.push(`-# This channel and the voice channel are deleted <t:${endTs(r)}:R>.`);
-  let fields = (Object.keys(ROLES) as Role[]).flatMap((k) =>
-    fieldsFor(`${ROLE_ICON[k]} ${ROLES[k]} (${g[k].length}${r.quotas[k] !== undefined ? `/${r.quotas[k]}` : ""})`, g[k].map((x) => line(x, icons))));
-  if (g.bench.length) fields = fields.concat(fieldsFor(`Bench (${g.bench.length})`, g.bench.map((x) => line(x, icons, true))));
-  if (g.tentative.length) fields = fields.concat(fieldsFor(`❔ Tentative (${g.tentative.length})`, g.tentative.map((x) => line(x, icons, true))));
-  if (g.absent.length) fields = fields.concat(fieldsFor(`✖️ Absent (${g.absent.length})`, g.absent.map((x) => `<@${x.userId}>`)));
+  desc.push(`-# ${r.state === "live" && r.voiceId ? "" : `Voice opens ${s.leadMin} min before and pings everyone signed up · `}Channels are deleted <t:${endTs(r)}:R>`);
+  const head = (k: Role) => `${ROLE_ICON[k]} ${ROLES[k]} (${g[k].length}${r.quotas[k] !== undefined ? `/${r.quotas[k]}` : ""})`;
+  let fields = COLUMNS.flatMap((k) => fieldsFor(head(k), g[k].map((x) => line(x, order.get(x.userId), icons)), true));
+  const list = (xs: Signup[]) => xs.map((x) => `${x.role ? ROLE_ICON[x.role] : ""}${who(x)}`).join(", ");
+  if (g.bench.length) fields = fields.concat(fieldsFor(`🪑 Bench (${g.bench.length})`, g.bench.map((x) => line(x, order.get(x.userId), icons, true))));
+  if (g.tentative.length) fields = fields.concat(fieldsFor(`❔ Tentative (${g.tentative.length})`, [list(g.tentative)]));
+  if (g.absent.length) fields = fields.concat(fieldsFor(`✖️ Absent (${g.absent.length})`, [list(g.absent)]));
   return { title: r.title.slice(0, 256), description: desc.join("\n").slice(0, 4096), fields: fields.slice(0, 25),
            color: r.state === "live" ? 0x57f287 : 0xfee75c };
 }
