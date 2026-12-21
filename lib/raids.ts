@@ -21,7 +21,7 @@ export const signupComponents = (id: number) => [
   row(btn(`rb:${id}:tank`, "Tank", 1, "🛡️"), btn(`rb:${id}:heal`, "Healer", 3, "💚"),
       btn(`rb:${id}:melee`, "Melee", 4, "🗡️"), btn(`rb:${id}:ranged`, "Ranged", 4, "🏹"), btn(`rb:${id}:main`, "Use Main", 1, "⭐")),
   row(btn(`rb:${id}:late`, "Late", 2, "⏰"), btn(`rb:${id}:tent`, "Tentative", 2, "❔"),
-      btn(`rb:${id}:absent`, "Absent", 2, "✖️"), btn(`rb:${id}:chars`, "Characters", 2, "👤"),
+      btn(`rb:${id}:absent`, "Absent", 2, "✖️"),
       btn(`rb:${id}:manage`, "Officers", 2, "⚙️")),
 ];
 
@@ -46,7 +46,7 @@ export const specSelect = (id: number, role: C.Role, current: { cls: string | nu
   })];
 };
 
-/** "👤 Characters": your saved characters, add (pick a spec, then name it), make main, remove. */
+/** "👤 My characters" (on your sign-up confirmation): your saved characters, add (pick a spec, then name it), make main, remove. */
 export function charsPanel(chars: C.Char[], icons: C.Icons) {
   const list = chars.length
     ? chars.map((c) => `${C.specIcon(c.spec, icons) || "•"} ${c.main ? "⭐ " : ""}**${c.name}** - ${c.spec}`).join("\n")
@@ -59,7 +59,7 @@ export function charsPanel(chars: C.Char[], icons: C.Icons) {
     type: 3, custom_id, placeholder, options: chars.map((c) => ({ label: `${c.name} - ${c.spec}`.slice(0, 100), value: c.name })),
   });
   return {
-    content: `👤 **Your characters** (this server)\n${list}\n-# ⭐ Main signs you up as your main in one click. `
+    content: `👤 **Your characters** (this server)\n${list}\n-# ⭐ Use Main signs you up as your main in one click. `
       + `Your characters also show at the top of Tank / Healer / Melee / Ranged.`,
     components: [
       ...(chars.length < C.MAX_CHARS ? [add("rbc:add:1", "➕ Add a tank or healer...", ["tank", "heal"]),
@@ -79,8 +79,9 @@ export const charNameModal = (spec: string, raidId?: number, guess?: string) => 
 });
 
 /** Under "You're signed up as <spec>": save it as a character, to pick it (or ⭐ Use Main) next time. */
-export const saveCharRow = (raidId: number, spec: string) =>
-  [row(btn(`rbs:${raidId}:${spec}`.slice(0, 100), "Save as a character", 2, "💾"))];
+export const saveCharRow = (raidId: number, spec: string | null) =>
+  [row(...(spec ? [btn(`rbs:${raidId}:${spec}`.slice(0, 100), "Save as a character", 3, "💾")] : []),
+       btn(`rb:${raidId}:chars`, "My characters", 2, "👤"))];
 
 // The bot's spec emojis, looked up once per 10 minutes per server instance. A missing list just means no icons.
 let iconCache: { at: number; icons: C.Icons } | null = null;

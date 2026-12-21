@@ -191,7 +191,8 @@ export async function handle(i: Interaction, d: R.Deps): Promise<Result> {
       await d.store.setSignup(r.id, { userId: uid, name: name(i), role: sp.role, cls: sp.label, char: main.name,
                                       status: prev?.status === "late" ? "late" : "in" }, d.nowS());
       const ic = C.specIcon(sp.label, await R.icons(d));
-      return { body: reply(`✅ Signed up for **${r.title}** as ${ic ? ic + " " : ""}**${main.name}** (${sp.label}).`),
+      return { body: reply(`✅ Signed up for **${r.title}** as ${ic ? ic + " " : ""}**${main.name}** (${sp.label}).`,
+                           { components: R.saveCharRow(r.id, null) }),
                after: () => R.refreshSignup(d, r.id) };
     }
     if (action === "cls") {
@@ -206,7 +207,7 @@ export async function handle(i: Interaction, d: R.Deps): Promise<Result> {
       const offer = !ch && !(await d.store.chars(guildId, uid)).some((c) => c.spec === cls);
       return { body: update(`✅ You're signed up for **${r.title}** as ${ic ? ic + " " : ""}${as} (${C.ROLES[arg]}).`
                               + (offer ? "\n-# Save it as a character to sign up in one click next time." : ""),
-                            offer ? R.saveCharRow(r.id, cls) : []),
+                            R.saveCharRow(r.id, offer ? cls : null)),
                after: () => R.refreshSignup(d, r.id) };
     }
     if (action === "late") {

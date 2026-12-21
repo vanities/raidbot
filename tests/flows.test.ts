@@ -318,7 +318,9 @@ describe("saved characters", () => {
     expect(embed(r).fields.find((f) => f.name.startsWith("🏹 Ranged"))?.value).toBe("`1` **Minister**");
     // once saved, the same spec doesn't offer it again
     const again = await run(press(`rb:${r.id}:cls:ranged`, member("5"), ["Shadow Priest"]));
-    expect(again.data.components).toEqual([]);
+    expect(JSON.stringify(again.data.components)).not.toContain("rbs:");
+    expect(JSON.stringify(again.data.components)).toContain(`rb:${r.id}:chars`);           // My characters stays
+    expect(JSON.stringify(R.signupComponents(r.id))).not.toContain(":chars");             // not on the post itself
   });
 
   it("add (spec, then name), first is main, alts, make main, remove; Main signs up in one click", async () => {
