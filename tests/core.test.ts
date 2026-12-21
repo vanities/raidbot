@@ -167,7 +167,7 @@ describe("roster", () => {
     const e = C.signupEmbed(raid({ size: 1, note: "Bring fire resist",
       signups: [su("1", "ranged", "Fire Mage", "in", 1), su("2", "melee", "Combat Rogue", "in", 2), su("3", "heal", "Priest", "tentative", 3)] }), S);
     expect(e.description).toContain("📅 <t:1000000:D>\u2003🕘 <t:1000000:t>\u2003⏳ <t:1000000:R>");
-    expect(e.description).toContain("🏰 Mon Jan 12, 7:46 AM CST");
+    expect(e.description).toContain("🏰 Mon Jan 12, 7:46 AM server time");
     expect(e.description).toContain("👥 **1/1** (+2)");                     // bench + tentative
     expect(e.description).not.toMatch(/Voice opens|deleted/);
     expect(e.description).toContain("Bring fire resist");

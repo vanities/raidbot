@@ -388,7 +388,7 @@ export function signupEmbed(r: Raid, s: Settings, icons: Icons = {}) {
     [`🚩 ${by}`, `👥 **${n}${r.size ? `/${r.size}` : ""}**${extra ? ` (+${extra})` : ""}`,
      ...(r.repeat !== "none" ? [r.skipNext ? "🔁 ~~next week~~" : "🔁"] : [])].join(sp),
     [`📅 <t:${r.startTs}:D>`, `🕘 <t:${r.startTs}:t>`, `⏳ <t:${r.startTs}:R>`].join(sp),
-    `🏰 ${serverClock(r.startTs, s)}`,
+    `🏰 ${DateTime.fromSeconds(r.startTs).setZone(s.tz).toFormat("ccc LLL d, h:mm a")} server time`,
   ];
   if (r.note) desc.push("", r.note);
   if (r.state === "live" && r.voiceId) desc.push("", `🔊 <#${r.voiceId}>`);
