@@ -166,10 +166,11 @@ describe("roster", () => {
   it("renders the sign-up post", () => {
     const e = C.signupEmbed(raid({ size: 1, note: "Bring fire resist",
       signups: [su("1", "ranged", "Fire Mage", "in", 1), su("2", "melee", "Combat Rogue", "in", 2), su("3", "heal", "Priest", "tentative", 3)] }), S);
-    expect(e.description).toContain("📅 <t:1000000:F> (<t:1000000:R>) · Server: Mon Jan 12, 7:46 AM CST");
-    expect(e.description).toContain("👥 **1/1** signed up");
+    expect(e.description).toContain("📅 <t:1000000:D>\u2003🕘 <t:1000000:t>\u2003⏳ <t:1000000:R>");
+    expect(e.description).toContain("🏰 Mon Jan 12, 7:46 AM CST");
+    expect(e.description).toContain("👥 **1/1** (+2)");                     // bench + tentative
+    expect(e.description).not.toMatch(/Voice opens|deleted/);
     expect(e.description).toContain("Bring fire resist");
-    expect(e.description).toContain(`deleted <t:${1_000_000 + 4 * 3600}:R>`);
     const f = Object.fromEntries(e.fields.map((x) => [x.name, x.value]));
     expect(f["🏹 Ranged (1)"]).toBe("`1` **n1**");                // sign-up order + name, no @mention
     expect(f["🗡️ Melee (0)"]).toBe("\u200b");
@@ -197,7 +198,7 @@ describe("roster", () => {
     // names can't break the formatting or ping anyone
     const odd = C.signupEmbed(raid({ signups: [{ ...su("1", "tank", null, "in", 1), name: "**@everyone** <@2>" }] }), S);
     expect(odd.fields[0].value).toBe("`1` **everyone 2**");
-    expect(C.signupEmbed(raid({ state: "live", voiceId: "7" }), S).description).toContain("Voice is open:** <#7>");
+    expect(C.signupEmbed(raid({ state: "live", voiceId: "7" }), S).description).toContain("🔊 <#7>");
   });
 
   it("fits a big roster in Discord's limits", () => {

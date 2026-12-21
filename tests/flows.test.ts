@@ -231,7 +231,7 @@ describe("signing up", () => {
     await run(press(`rb:${r.id}:cls:ranged`, member("2"), ["Fire Mage"]));
     await run(press(`rb:${r.id}:cls:melee`, member("3"), ["Combat Rogue"]));
     const post = discord.messages.get(r.messageId!)!.body as { embeds: { description: string; fields: { name: string; value: string }[] }[] };
-    expect(post.embeds[0].description).toContain("👥 **2/2** signed up");
+    expect(post.embeds[0].description).toContain("👥 **2/2** (+1)");
     expect(post.embeds[0].fields.find((f) => f.name === "💚 Healer (1)")?.value).toBe("<:rb_holy_priest:901> `1` **User 1**");
     expect(post.embeds[0].fields.find((f) => f.name === "🪑 Bench (1)")?.value).toBe("🗡️ `3` **User 3** Combat Rogue");
     // a spec that doesn't fit the role is refused
@@ -385,7 +385,7 @@ describe("weekly raids", () => {
     expect(on.data.content).toContain("Next week's is posted when this one ends");
     expect(JSON.stringify(on.data.components)).toContain("Skip next week");
     expect((discord.messages.get(r.messageId!)!.body as { embeds: { description: string }[] }).embeds[0].description)
-      .toContain("🔁 Weekly");
+      .toContain("🔁");
     // members can't change it
     expect((await run(press(`rb:${r.id}:repeat`, member("7"), ["none"]))).data.content).toMatch(/Only officers/);
 

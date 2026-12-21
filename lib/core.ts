@@ -381,16 +381,17 @@ export function signupEmbed(r: Raid, s: Settings, icons: Icons = {}) {
     .map((x, i) => [x.userId, i + 1] as const));
   const tiles = banner(r.title, icons);
   const by = clean(r.creatorName ?? "") ? `**${clean(r.creatorName!)}**` : `<@${r.creatorId}>`;
+  const extra = g.bench.length + g.tentative.length;          // shown as (+N): bench and tentative
+  const sp = "\u2003";
   const desc = [
     ...(tiles ? [tiles, ""] : []),
-    `🚩 ${by}`,
-    `📅 ${showTime(r.startTs, s)}`,
-    `👥 **${n}${r.size ? `/${r.size}` : ""}** signed up${r.repeat !== "none" ? ` · 🔁 Weekly${r.skipNext ? " (next week skipped)" : ""}` : ""}`,
+    [`🚩 ${by}`, `👥 **${n}${r.size ? `/${r.size}` : ""}**${extra ? ` (+${extra})` : ""}`,
+     ...(r.repeat !== "none" ? [r.skipNext ? "🔁 ~~next week~~" : "🔁"] : [])].join(sp),
+    [`📅 <t:${r.startTs}:D>`, `🕘 <t:${r.startTs}:t>`, `⏳ <t:${r.startTs}:R>`].join(sp),
+    `🏰 ${serverClock(r.startTs, s)}`,
   ];
   if (r.note) desc.push("", r.note);
-  desc.push("");
-  if (r.state === "live" && r.voiceId) desc.push(`🔊 **Voice is open:** <#${r.voiceId}>`);
-  desc.push(`-# ${r.state === "live" && r.voiceId ? "" : `Voice opens ${s.leadMin} min before and pings everyone signed up · `}Channels are deleted <t:${endTs(r)}:R>`);
+  if (r.state === "live" && r.voiceId) desc.push("", `🔊 <#${r.voiceId}>`);
   const head = (k: Role) => `${ROLE_ICON[k]} ${ROLES[k]} (${g[k].length}${r.quotas[k] !== undefined ? `/${r.quotas[k]}` : ""})`;
   let fields = COLUMNS.flatMap((k) => fieldsFor(head(k), g[k].map((x) => line(x, order.get(x.userId), icons)), true));
   const list = (xs: Signup[]) => xs.map((x) => `${x.role ? ROLE_ICON[x.role] + " " : ""}${who(x)}`).join(", ");
