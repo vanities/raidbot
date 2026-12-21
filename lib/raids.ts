@@ -19,7 +19,7 @@ export const panelComponents = () => [row(btn("rb:new", "Create raid", 3, "📅"
 
 export const signupComponents = (id: number) => [
   row(btn(`rb:${id}:tank`, "Tank", 1, "🛡️"), btn(`rb:${id}:heal`, "Healer", 3, "💚"),
-      btn(`rb:${id}:melee`, "Melee", 4, "🗡️"), btn(`rb:${id}:ranged`, "Ranged", 4, "🏹"), btn(`rb:${id}:main`, "Main", 1, "⭐")),
+      btn(`rb:${id}:melee`, "Melee", 4, "🗡️"), btn(`rb:${id}:ranged`, "Ranged", 4, "🏹"), btn(`rb:${id}:main`, "Use Main", 1, "⭐")),
   row(btn(`rb:${id}:late`, "Late", 2, "⏰"), btn(`rb:${id}:tent`, "Tentative", 2, "❔"),
       btn(`rb:${id}:absent`, "Absent", 2, "✖️"), btn(`rb:${id}:chars`, "Characters", 2, "👤"),
       btn(`rb:${id}:manage`, "Officers", 2, "⚙️")),
@@ -70,11 +70,17 @@ export function charsPanel(chars: C.Char[], icons: C.Icons) {
   };
 }
 
-export const charNameModal = (spec: string) => ({
-  custom_id: `rbcm:${spec}`, title: `New ${spec}`.slice(0, 45),
+/** Name a new character. With `raidId`: it came from a sign-up, which then switches to this character. */
+export const charNameModal = (spec: string, raidId?: number, guess?: string) => ({
+  custom_id: `rbcm:${spec}${raidId ? `:${raidId}` : ""}`, title: `New ${spec}`.slice(0, 45),
   components: [label("Character name", { type: 4, custom_id: "name", style: 1, min_length: 2, max_length: 24,
-                                         placeholder: "Minister" }, "The same name again updates that character's spec")],
+                                         placeholder: "Minister", ...(guess ? { value: guess } : {}) },
+                     "The same name again updates that character's spec")],
 });
+
+/** Under "You're signed up as <spec>": save it as a character, to pick it (or ⭐ Use Main) next time. */
+export const saveCharRow = (raidId: number, spec: string) =>
+  [row(btn(`rbs:${raidId}:${spec}`.slice(0, 100), "Save as a character", 2, "💾"))];
 
 // The bot's spec emojis, looked up once per 10 minutes per server instance. A missing list just means no icons.
 let iconCache: { at: number; icons: C.Icons } | null = null;

@@ -301,9 +301,30 @@ describe("saved characters", () => {
        data: { custom_id: `rbcm:${spec}`, components: [{ type: 18, component: { type: 4, custom_id: "name", value: name } }] } });
   const embed = (r: C.Raid) => (discord.messages.get(r.messageId!)!.body as { embeds: { fields: { name: string; value: string }[] }[] }).embeds[0];
 
+  it("signing up with a plain spec offers to save it as a character; the sign-up then shows it", async () => {
+    const r = await createHyjal();
+    const done = await run(press(`rb:${r.id}:cls:ranged`, member("5"), ["Shadow Priest"]));
+    expect(JSON.stringify(done.data.components)).toContain(`"custom_id":"rbs:${r.id}:Shadow Priest"`);
+    const form = await run(press(`rbs:${r.id}:Shadow Priest`, member("5")));
+    expect(form.type).toBe(9);
+    expect(form.data.custom_id).toBe(`rbcm:Shadow Priest:${r.id}`);
+    expect(JSON.stringify(form.data.components)).not.toContain('"value"');        // "User 5" isn't a WoW name: no guess
+    const saved = await run({ ...nameForm("Shadow Priest", "Minister"), data: { ...nameForm("Shadow Priest", "Minister").data,
+      custom_id: `rbcm:Shadow Priest:${r.id}` } });
+    expect(saved.type).toBe(7);
+    expect(saved.data.content).toContain("**Minister** (Shadow Priest) as your ⭐ main");
+    expect(await store.chars(G, "5")).toEqual([{ name: "Minister", spec: "Shadow Priest", main: true }]);
+    expect((await store.signup(r.id, "5"))?.char).toBe("Minister");
+    expect(embed(r).fields.find((f) => f.name.startsWith("🏹 Ranged"))?.value).toBe("`1` **Minister**");
+    // once saved, the same spec doesn't offer it again
+    const again = await run(press(`rb:${r.id}:cls:ranged`, member("5"), ["Shadow Priest"]));
+    expect(again.data.components).toEqual([]);
+  });
+
   it("add (spec, then name), first is main, alts, make main, remove; Main signs up in one click", async () => {
     const r = await createHyjal();
     expect((await run(press(`rb:${r.id}:main`, member("5")))).data.content).toMatch(/No main saved yet/);
+    expect(JSON.stringify((await run(press(`rb:${r.id}:main`, member("5")))).data.components)).toContain("rbc:add:1");  // the add-character menus, right there
     const panel = await run(press(`rb:${r.id}:chars`, member("5")));
     expect(panel.data.content).toContain("No characters saved yet.");
     expect(JSON.stringify(panel.data.components)).toContain("rbc:add:1");
