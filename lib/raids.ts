@@ -22,7 +22,7 @@ export const signupComponents = (id: number) => [
       btn(`rb:${id}:melee`, "Melee", 4, "🗡️"), btn(`rb:${id}:ranged`, "Ranged", 4, "🏹"), btn(`rb:${id}:pick`, "Select char", 1, "👤")),
   row(btn(`rb:${id}:late`, "Late", 2, "⏰"), btn(`rb:${id}:tent`, "Tentative", 2, "❔"),
       btn(`rb:${id}:absent`, "Absent", 2, "✖️"),
-      btn(`rb:${id}:manage`, "Officers", 2, "⚙️")),
+      btn(`rb:${id}:manage`, "Settings", 2, "⚙️")),
 ];
 
 const specEmoji = (spec: string, icons: C.Icons) => {
