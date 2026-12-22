@@ -75,8 +75,8 @@ export const DEFAULTS: Settings = {
   leadMin: 15,
   keepChoices: [1, 2, 3, 4, 5, 6, 8, 10, 12, 24],
   keepHours: 8,
-  instances: [                // WoW Forever: raids, the two extras, then level 50+ dungeons (new ones first)
-    "Hyjal Summit", "Barrow Deeps", "Onyxia's Lair", "Weekly dungeon run", "World tour",
+  instances: [                // WoW Forever: raids, the three extras (PvP premades are allowed), then level 50+ dungeons (new ones first)
+    "Hyjal Summit", "Barrow Deeps", "Onyxia's Lair", "Weekly dungeon run", "World tour", "PvP premade",
     "Shaper's Terrace", "Blackmaw Hold", "Alcaz Prison",
     "Upper Blackrock Spire", "Lower Blackrock Spire", "Blackrock Depths", "Stratholme (Live)", "Stratholme (Undead)",
     "Scholomance", "Dire Maul East", "Dire Maul West", "Dire Maul North", "Sunken Temple",

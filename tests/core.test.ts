@@ -107,8 +107,8 @@ describe("the form", () => {
   });
 
   it("instances: defaults fit Discord, cleaned on save", () => {
-    expect(C.DEFAULTS.instances).toHaveLength(18);
-    expect(C.DEFAULTS.instances.slice(0, 5)).toEqual(["Hyjal Summit", "Barrow Deeps", "Onyxia's Lair", "Weekly dungeon run", "World tour"]);
+    expect(C.DEFAULTS.instances).toHaveLength(19);
+    expect(C.DEFAULTS.instances.slice(0, 6)).toEqual(["Hyjal Summit", "Barrow Deeps", "Onyxia's Lair", "Weekly dungeon run", "World tour", "PvP premade"]);
     expect(C.normalize({ instances: ["  UBRS ", "ubrs", "", "Strat", ...Array(30).fill(0).map((_, i) => `x${i}`)] }).instances.slice(0, 3))
       .toEqual(["UBRS", "Strat", "x0"]);
     expect(C.normalize({ instances: ["", " "] }).instances).toEqual(C.DEFAULTS.instances);     // emptied -> defaults
