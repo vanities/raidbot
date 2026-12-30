@@ -271,20 +271,27 @@ export const showTime = (ts: number, s: Settings) =>
 
 // ---------------------------------------------------------------- raids and the sign-up post
 
-export type Status = "in" | "late" | "tentative" | "absent";   // late = in, arriving late
+// late = in, arriving late. "tentative" is the 🪑 Bench button: on the bench by choice (it used to be a Tentative list)
+export type Status = "in" | "late" | "tentative" | "absent";
 export const isIn = (st: Status) => st === "in" || st === "late";
-/** Max sign-ups per role (missing = no limit); past it, people go to the bench. */
-export type Quotas = Partial<Record<Role, number>>;
+/** Max sign-ups per role (missing = no limit); past it, people go to the bench. `dps` caps Melee + Ranged together. */
+export type QuotaKey = Role | "dps";
+export const QUOTA_KEYS: QuotaKey[] = ["tank", "heal", "melee", "ranged", "dps"];
+export const QUOTA_ICON: Record<QuotaKey, string> = { ...ROLE_ICON, dps: "⚔️" };
+export const QUOTA_LABEL: Record<QuotaKey, string> = { ...ROLES, dps: "DPS (melee + ranged)" };
+export type Quotas = Partial<Record<QuotaKey, number>>;
+const isDps = (r: Role | null) => r === "melee" || r === "ranged";
 export function cleanQuotas(q: unknown): Quotas {
   const out: Quotas = {};
-  if (q && typeof q === "object") for (const k of Object.keys(ROLES) as Role[]) {
+  if (q && typeof q === "object") for (const k of QUOTA_KEYS) {
     const n = Number((q as Record<string, unknown>)[k]);
     if (Number.isInteger(n) && n >= 0 && n <= 80 && (q as Record<string, unknown>)[k] !== "" && (q as Record<string, unknown>)[k] != null) out[k] = n;
   }
   return out;
 }
 export type Signup = { userId: string; name: string; role: Role | null; cls: string | null; status: Status; ts: number;
-                       char?: string | null };      // the saved character they signed up as (cls = its spec)
+                       char?: string | null;        // the saved character they signed up as (cls = its spec)
+                       bench?: boolean };           // an officer put them on the bench (stays until an officer puts them back)
 /** A saved character: name + spec. One per person may be their main. */
 export type Char = { name: string; spec: string; main: boolean };
 export const MAX_CHARS = 10;
@@ -319,7 +326,8 @@ export function nextStart(r: Pick<Raid, "startTs" | "skipNext">, s: Settings, no
 
 export const endTs = (r: Pick<Raid, "startTs" | "keepHours">) => Math.round(r.startTs + r.keepHours * 3600);
 
-/** Roster: first come, first served - in sign-up order, someone makes it unless the raid or their role is full. */
+/** Roster: first come, first served - in sign-up order, someone makes it unless the raid or their role is full,
+ *  or an officer benched them (they take no spot, so the next in line moves up). */
 export function split(all: Signup[], size: number | null, quotas: Quotas = {}) {
   const signups = all.map((s) => (s.role as string) === "dps"     // from before Melee/Ranged: place by spec
     ? { ...s, role: specByLabel(s.cls)?.role ?? "ranged" } : s);
@@ -329,16 +337,31 @@ export function split(all: Signup[], size: number | null, quotas: Quotas = {}) {
   for (const s of ins) {
     const cap = s.role ? quotas[s.role] : undefined;
     const roleFull = s.role != null && cap !== undefined && (per[s.role] ?? 0) >= cap;
-    if (roleFull || (size && main.length >= size)) { bench.push(s); continue; }
+    const dpsFull = isDps(s.role) && quotas.dps !== undefined && (per.melee ?? 0) + (per.ranged ?? 0) >= quotas.dps;
+    if (s.bench || roleFull || dpsFull || (size && main.length >= size)) { bench.push(s); continue; }
     main.push(s);
     if (s.role) per[s.role] = (per[s.role] ?? 0) + 1;
   }
   const byTs = (st: Status) => signups.filter((s) => s.status === st).sort((a, b) => a.ts - b.ts);
+  bench.push(...byTs("tentative"));                // pressed 🪑 Bench themselves
+  bench.sort((a, b) => a.ts - b.ts);
   return {
     tank: main.filter((s) => s.role === "tank"), heal: main.filter((s) => s.role === "heal"),
     melee: main.filter((s) => s.role === "melee"), ranged: main.filter((s) => s.role === "ranged"),
-    bench, tentative: byTs("tentative"), absent: byTs("absent"),
+    bench, absent: byTs("absent"),
   };
+}
+
+/** Why someone signed up as in is on the bench, for telling them - or null if they made the roster (or aren't in). */
+export function benchReason(r: Pick<Raid, "signups" | "size" | "quotas">, userId: string) {
+  const g = split(r.signups, r.size, r.quotas);
+  const me = g.bench.find((x) => x.userId === userId);
+  if (!me || !isIn(me.status)) return null;
+  if (me.bench) return "an officer put you on the bench";
+  const q = r.quotas, n = (k: Role) => g[k].length;
+  if (me.role && q[me.role] !== undefined && n(me.role) >= q[me.role]!) return `${ROLES[me.role]} spots are full (${q[me.role]})`;
+  if (isDps(me.role) && q.dps !== undefined && n("melee") + n("ranged") >= q.dps) return `DPS spots are full (${q.dps})`;
+  return `the raid is full (${r.size})`;
 }
 
 const clean = (t: string) => t.replace(/[*_~`|\\<>@#:]/g, "").trim();
@@ -381,11 +404,12 @@ export function signupEmbed(r: Raid, s: Settings, icons: Icons = {}) {
     .map((x, i) => [x.userId, i + 1] as const));
   const tiles = banner(r.title, icons);
   const by = clean(r.creatorName ?? "") ? `**${clean(r.creatorName!)}**` : `<@${r.creatorId}>`;
-  const extra = g.bench.length + g.tentative.length;          // shown as (+N): bench and tentative
+  const extra = g.bench.length;                               // shown as (+N)
   const sp = "\u2003";
   const desc = [
     ...(tiles ? [tiles, ""] : []),
     [`🚩 ${by}`, `👥 **${n}${r.size ? `/${r.size}` : ""}**${extra ? ` (+${extra})` : ""}`,
+     ...(r.quotas.dps !== undefined ? [`⚔️ **${g.melee.length + g.ranged.length}/${r.quotas.dps}** DPS`] : []),
      ...(r.repeat !== "none" ? [r.skipNext ? "🔁 ~~next week~~" : "🔁"] : [])].join(sp),
     [`📅 <t:${r.startTs}:D>`, `🕘 <t:${r.startTs}:t>`, `⏳ <t:${r.startTs}:R>`].join(sp),
     `🏰 ${DateTime.fromSeconds(r.startTs).setZone(s.tz).toFormat("ccc LLL d, h:mm a")} server time`,
@@ -396,13 +420,12 @@ export function signupEmbed(r: Raid, s: Settings, icons: Icons = {}) {
   let fields = COLUMNS.flatMap((k) => fieldsFor(head(k), g[k].map((x) => line(x, order.get(x.userId), icons)), true));
   const list = (xs: Signup[]) => xs.map((x) => `${x.role ? ROLE_ICON[x.role] + " " : ""}${who(x)}`).join(", ");
   if (g.bench.length) fields = fields.concat(fieldsFor(`🪑 Bench (${g.bench.length})`, g.bench.map((x) => line(x, order.get(x.userId), icons, true))));
-  if (g.tentative.length) fields = fields.concat(fieldsFor(`❔ Tentative (${g.tentative.length})`, [list(g.tentative)]));
   if (g.absent.length) fields = fields.concat(fieldsFor(`✖️ Absent (${g.absent.length})`, [list(g.absent)]));
   return { ...(tiles ? {} : { title: r.title.slice(0, 256) }), description: desc.join("\n").slice(0, 4096), fields: fields.slice(0, 25),
            color: r.state === "live" ? 0x57f287 : 0xfee75c };
 }
 
-/** Who gets pinged when voice opens: everyone in (bench too) and tentative, sign-up order. */
+/** Who gets pinged when voice opens: everyone in and on the bench, sign-up order. */
 export const pingIds = (r: Raid) =>
   [...r.signups].sort((a, b) => a.ts - b.ts).filter((s) => s.status !== "absent").map((s) => s.userId);
 

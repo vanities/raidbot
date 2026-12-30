@@ -20,7 +20,7 @@ export const panelComponents = () => [row(btn("rb:new", "Create raid", 3, "📅"
 export const signupComponents = (id: number) => [
   row(btn(`rb:${id}:tank`, "Tank", 1, "🛡️"), btn(`rb:${id}:heal`, "Healer", 3, "💚"),
       btn(`rb:${id}:melee`, "Melee", 4, "🗡️"), btn(`rb:${id}:ranged`, "Ranged", 4, "🏹"), btn(`rb:${id}:pick`, "Select char", 1, "👤")),
-  row(btn(`rb:${id}:late`, "Late", 2, "⏰"), btn(`rb:${id}:tent`, "Tentative", 2, "❔"),
+  row(btn(`rb:${id}:late`, "Late", 2, "⏰"), btn(`rb:${id}:tent`, "Bench", 2, "🪑"),
       btn(`rb:${id}:absent`, "Absent", 2, "✖️"),
       btn(`rb:${id}:manage`, "Settings", 2, "⚙️")),
 ];
@@ -107,6 +107,19 @@ export async function icons(d: Deps): Promise<C.Icons> {
 }
 export const resetIconCache = () => { iconCache = null; };
 
+/** Officers: put someone signed up on the bench, or back in line. Benched people first (Discord: 25 choices). */
+const benchSelect = (r: Raid) => {
+  const ins = r.signups.filter((x) => C.isIn(x.status)).sort((a, b) => Number(!!b.bench) - Number(!!a.bench) || a.ts - b.ts).slice(0, 25);
+  if (!ins.length) return [];
+  const auto = new Set(C.split(r.signups, r.size, r.quotas).bench.map((x) => x.userId));
+  return [row({ type: 3, custom_id: `rb:${r.id}:bench`, placeholder: "🪑 Bench someone / put them back...",
+    options: ins.map((x) => ({
+      value: x.userId, label: `${x.bench ? "↩️ Put back" : "🪑 Bench"}: ${C.who(x)}`.slice(0, 100),
+      description: [x.cls ?? (x.role ? C.ROLES[x.role] : ""), x.bench ? "benched by an officer"
+        : auto.has(x.userId) ? "on the bench (full)" : ""].filter(Boolean).join(" - ").slice(0, 100) || undefined,
+    })) })];
+};
+
 export const manageComponents = (r: Raid) => [
   row({ type: 3, custom_id: `rb:${r.id}:repeat`, options: (Object.keys(C.REPEAT_LABEL) as C.Repeat[]).map((k) => ({
     value: k, label: `${k === "none" ? "" : "🔁 "}${C.REPEAT_LABEL[k]}`, default: k === r.repeat,
@@ -115,6 +128,7 @@ export const manageComponents = (r: Raid) => [
   })) }),
   ...(r.repeat !== "none" ? [row(btn(`rb:${r.id}:skip`, r.skipNext ? "Don't skip next week" : "Skip next week", 2,
                                      r.skipNext ? "↩️" : "⏭️"))] : []),
+  ...benchSelect(r),
   row(
   btn(`rb:${r.id}:edit`, "Edit", 2, "✏️"),
   ...(r.state === "open" ? [btn(`rb:${r.id}:opennow`, "Open voice now", 2, "🔊")] : []),
@@ -315,6 +329,13 @@ export async function endRaid(d: Deps, raidId: number) {
   }
   await refreshPanel(d, r.guildId);
   return true;
+}
+
+/** An officer benches someone signed up (or puts them back in line); the next in line takes the spot. */
+export async function setBench(d: Deps, r: Raid, userId: string, bench: boolean) {
+  await d.store.setBench(r.id, userId, bench);
+  await refreshSignup(d, r.id);
+  return (await d.store.get(r.id))!;
 }
 
 /** Turn the weekly repeat on/off or change it; "skip next week" is a one-time toggle. */

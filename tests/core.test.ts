@@ -53,6 +53,27 @@ describe("quotas", () => {
     expect(C.cleanQuotas({ tank: "2", heal: "", melee: -1, ranged: 99, junk: 3 })).toEqual({ tank: 2 });
     expect(C.cleanQuotas({ tank: 0 })).toEqual({ tank: 0 });            // 0 = no tanks wanted
   });
+  it("a 10-man: 2 tanks, 2 healers, 6 DPS (melee + ranged together); an officer's bench frees the spot", () => {
+    const q = C.cleanQuotas({ tank: 2, heal: 2, dps: 6 });
+    expect(q).toEqual({ tank: 2, heal: 2, dps: 6 });
+    const all = [su("t1", "tank", null, "in", 1), su("t2", "tank", null, "in", 2), su("t3", "tank", null, "in", 3),
+                 ...[1, 2, 3, 4].map((n) => su(`m${n}`, "melee", null, "in", 10 + n)),
+                 ...[1, 2, 3].map((n) => su(`r${n}`, "ranged", null, "in", 20 + n)),
+                 su("h1", "heal", null, "in", 30), su("h2", "heal", null, "in", 31), su("h3", "heal", null, "in", 32)];
+    const g = C.split(all, 10, q);
+    expect(g.melee.length + g.ranged.length).toBe(6);
+    expect(g.ranged.map((x) => x.userId)).toEqual(["r1", "r2"]);         // the 7th DPS waits
+    expect(g.bench.map((x) => x.userId)).toEqual(["t3", "r3", "h3"]);
+    expect(C.benchReason({ signups: all, size: 10, quotas: q }, "r3")).toBe("DPS spots are full (6)");
+    expect(C.benchReason({ signups: all, size: 10, quotas: q }, "t3")).toBe("Tank spots are full (2)");
+    expect(C.benchReason({ signups: all, size: 10, quotas: q }, "m1")).toBeNull();
+    const benched = all.map((x) => (x.userId === "m1" ? { ...x, bench: true } : x));
+    const b = C.split(benched, 10, q);
+    expect(b.bench.map((x) => x.userId)).toEqual(["t3", "m1", "h3"]);    // r3 moved up into m1's spot
+    expect(b.ranged.map((x) => x.userId)).toEqual(["r1", "r2", "r3"]);
+    expect(C.benchReason({ signups: benched, size: 10, quotas: q }, "m1")).toMatch(/officer/);
+    expect(C.signupEmbed(raid({ signups: all, size: 10, quotas: q }), S).description).toContain("👥 **10/10** (+3)\u2003⚔️ **6/6** DPS");
+  });
 });
 
 describe("character names", () => {
@@ -159,8 +180,7 @@ describe("roster", () => {
     // sign-ups from before the Melee/Ranged split land by their spec
     const old = C.split([su("7", "dps" as C.Role, "Fury Warrior", "in", 1), su("8", "dps" as C.Role, "Mage", "in", 2)], null);
     expect([old.melee.map((x) => x.userId), old.ranged.map((x) => x.userId)]).toEqual([["7"], ["8"]]);
-    expect(g.bench.map((x) => x.userId)).toEqual(["4"]);
-    expect(g.tentative.map((x) => x.userId)).toEqual(["5"]);
+    expect(g.bench.map((x) => x.userId)).toEqual(["4", "5"]);          // past the size, and 🪑 Bench by choice
   });
 
   it("renders the sign-up post", () => {
@@ -168,7 +188,7 @@ describe("roster", () => {
       signups: [su("1", "ranged", "Fire Mage", "in", 1), su("2", "melee", "Combat Rogue", "in", 2), su("3", "heal", "Priest", "tentative", 3)] }), S);
     expect(e.description).toContain("📅 <t:1000000:D>\u2003🕘 <t:1000000:t>\u2003⏳ <t:1000000:R>");
     expect(e.description).toContain("🏰 Mon Jan 12, 7:46 AM server time");
-    expect(e.description).toContain("👥 **1/1** (+2)");                     // bench + tentative
+    expect(e.description).toContain("👥 **1/1** (+2)");                     // past the size + 🪑 Bench by choice
     expect(e.description).not.toMatch(/Voice opens|deleted/);
     expect(e.description).toContain("Bring fire resist");
     const f = Object.fromEntries(e.fields.map((x) => [x.name, x.value]));
@@ -180,8 +200,8 @@ describe("roster", () => {
     // a spec with an uploaded icon shows it first
     const withIcon = C.signupEmbed(raid({ signups: [su("1", "ranged", "Shadow Priest", "in", 1)] }), S, { rb_shadow_priest: "55" });
     expect(withIcon.fields.find((x) => x.name === "🏹 Ranged (1)")?.value).toBe("<:rb_shadow_priest:55> `1` **n1**");
-    expect(f["🪑 Bench (1)"]).toBe("🗡️ `2` **n2** Combat Rogue");
-    expect(f["❔ Tentative (1)"]).toBe("💚 n3");
+    expect(f["🪑 Bench (2)"]).toBe("🗡️ `2` **n2** Combat Rogue\n💚 `3` **n3** Priest");
+    expect(JSON.stringify(e.fields)).not.toContain("Tentative");
     expect(f["🛡️ Tank (0)"]).toBe("\u200b");
     // the creator's flag: their name, or a mention for raids made before names were kept
     expect(e.description).toContain("🚩 <@42>");

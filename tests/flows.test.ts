@@ -523,6 +523,39 @@ describe("officer buttons", () => {
   });
 });
 
+describe("the bench", () => {
+  it("the Bench button, being told you're benched, and officers benching someone / putting them back", async () => {
+    await store.saveSettings(G, C.normalize({ tz: TZ, defaultSize: 10, quotas: { tank: 1, dps: 1 }, confirm: true }));
+    const r = await createHyjal();
+    const fields = () => Object.fromEntries((discord.messages.get(r.messageId!)!.body as { embeds: { fields: { name: string; value: string }[] }[] })
+      .embeds[0].fields.map((f) => [f.name, f.value]));
+    expect(JSON.stringify(discord.messages.get(r.messageId!)!.body)).toContain('"label":"Bench"');
+    await run(press(`rb:${r.id}:cls:melee`, member("1"), ["Fury Warrior"]));
+    const second = await run(press(`rb:${r.id}:cls:ranged`, member("2"), ["Fire Mage"]));       // 2nd DPS, cap is 1
+    expect(second.data.content).toContain("on the bench for now** - DPS spots are full (1)");
+    await run(press(`rb:${r.id}:cls:heal`, member("3"), ["Holy Priest"]));
+    expect((await run(press(`rb:${r.id}:tent`, member("3")))).data.content).toContain("on the bench");
+    expect(fields()["🪑 Bench (2)"]).toBe("🏹 `2` **User 2** Fire Mage\n💚 `3` **User 3** Holy Priest");
+    // members can't bench anyone
+    expect((await run(press(`rb:${r.id}:bench`, member("2"), ["1"]))).data.content).toMatch(/Only officers/);
+    const officer = member("42", MANAGE_EVENTS);
+    const menu = JSON.stringify((await run(press(`rb:${r.id}:manage`, officer))).data.components);
+    expect(menu).toContain('"label":"🪑 Bench: User 1"');
+    expect(menu).toContain('"description":"Fire Mage - on the bench (full)"');
+    expect(menu).not.toContain("User 3");                                  // on the bench by choice: nothing to do
+    const out = await run(press(`rb:${r.id}:bench`, officer, ["1"]));
+    expect(out.data.content).toContain("**User 1** is on the bench");
+    expect(JSON.stringify(out.data.components)).toContain('"label":"↩️ Put back: User 1"');
+    expect(fields()["🏹 Ranged (1)"]).toContain("**User 2**");             // next in line took the spot
+    await run(press(`rb:${r.id}:cls:melee`, member("1"), ["Arms Warrior"]));   // changing spec doesn't undo it
+    expect((await store.signup(r.id, "1"))!.bench).toBe(true);
+    const back = await run(press(`rb:${r.id}:bench`, officer, ["1"]));
+    expect(back.data.content).toContain("**User 1** is back in line");
+    expect(fields()["🗡️ Melee (1)"]).toContain("**User 1**");              // signed up first, so the spot is theirs again
+    expect(fields()["🪑 Bench (2)"]).toContain("**User 2**");
+  });
+});
+
 describe("panel", () => {
   it("posting moves it and it lists raids", async () => {
     await R.postPanel(d, G, "1");

@@ -1,14 +1,14 @@
 "use server";
 // Website buttons. Every one re-checks that the logged-in officer may manage this server.
 import { revalidatePath } from "next/cache";
-import { cleanQuotas, isRepeat, normalize } from "@/lib/core";
+import { cleanQuotas, isIn, isRepeat, normalize, QUOTA_KEYS } from "@/lib/core";
 import { deps } from "@/lib/env";
-import { editRaid, endRaid, postPanel, refreshPanel, setRepeat } from "@/lib/raids";
+import { editRaid, endRaid, postPanel, refreshPanel, setBench, setRepeat } from "@/lib/raids";
 import { requireGuild } from "@/lib/session";
 
 const all = (f: FormData, k: string) => f.getAll(k).map(String);
 const quotasFrom = (f: FormData) => cleanQuotas(Object.fromEntries(
-  (["tank", "heal", "melee", "ranged"] as const).map((k) => [k, String(f.get(`q_${k}`) ?? "").trim() || null])));
+  QUOTA_KEYS.map((k) => [k, String(f.get(`q_${k}`) ?? "").trim() || null])));
 
 export async function saveSettings(guildId: string, f: FormData) {
   await requireGuild(guildId, true);
@@ -63,5 +63,13 @@ export async function updateRaidAction(guildId: string, raidId: number, f: FormD
   const fresh = await editRaid(x.d, x.r, { title: x.r.title, startTs: x.r.startTs, keepHours, note, size });
   const repeat = f.get("repeat");
   await setRepeat(x.d, fresh, isRepeat(repeat) ? repeat : "none", f.get("skipNext") === "on");
+  revalidatePath(`/g/${guildId}`);
+}
+
+/** Put someone signed up on the bench, or back in line. */
+export async function benchAction(guildId: string, raidId: number, userId: string, bench: boolean) {
+  const x = await ownRaid(guildId, raidId);
+  const su = x?.r.signups.find((s) => s.userId === userId);
+  if (x && su && isIn(su.status)) await setBench(x.d, x.r, userId, bench);
   revalidatePath(`/g/${guildId}`);
 }

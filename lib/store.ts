@@ -21,7 +21,10 @@ export interface Store {
   active(guildId?: string): Promise<Raid[]>;
   recent(guildId: string, limit: number): Promise<Raid[]>;
   signup(raidId: number, userId: string): Promise<Signup | null>;
+  /** Never changes `bench`: only setBench does. */
   setSignup(raidId: number, s: Omit<Signup, "ts">, nowS: number): Promise<void>;
+  /** An officer puts someone on the bench, or back in line. */
+  setBench(raidId: number, userId: string, bench: boolean): Promise<void>;
   panel(guildId: string): Promise<Panel | null>;
   /** An officer's own time zone, remembered from their browser when they use the website. */
   userTz(userId: string): Promise<string | null>;
@@ -53,6 +56,7 @@ export const SCHEMA = [
   `ALTER TABLE raids ADD COLUMN IF NOT EXISTS event_id TEXT`,
   `ALTER TABLE signups ADD COLUMN IF NOT EXISTS char TEXT`,
   `ALTER TABLE raids ADD COLUMN IF NOT EXISTS creator_name TEXT NOT NULL DEFAULT ''`,
+  `ALTER TABLE signups ADD COLUMN IF NOT EXISTS bench BOOLEAN NOT NULL DEFAULT false`,
   `CREATE TABLE IF NOT EXISTS chars(guild_id TEXT NOT NULL, user_id TEXT NOT NULL, name TEXT NOT NULL, spec TEXT NOT NULL,
      main BOOLEAN NOT NULL DEFAULT false, created TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY(guild_id, user_id, name))`,
 ];
@@ -73,7 +77,7 @@ const toRaid = (r: Row, signups: Signup[]): Raid => ({
 });
 const toSignup = (r: Row): Signup => ({
   userId: String(r.user_id), name: String(r.name ?? ""), role: (r.role as Role) ?? null, cls: (r.cls as string) ?? null,
-  status: r.status as Status, ts: Number(r.ts), char: (r.char as string) ?? null,
+  status: r.status as Status, ts: Number(r.ts), char: (r.char as string) ?? null, bench: r.bench === true,
 });
 
 export class PgStore implements Store {
@@ -142,6 +146,9 @@ export class PgStore implements Store {
       status=excluded.status, ts=CASE WHEN signups.status=excluded.status
         OR (signups.status IN ('in','late') AND excluded.status IN ('in','late')) THEN signups.ts ELSE excluded.ts END`,
       [raidId, s.userId, s.name, s.role, s.cls, s.status, nowS, s.char ?? null]);
+  }
+  async setBench(raidId: number, userId: string, bench: boolean) {
+    await this.q("UPDATE signups SET bench=$3 WHERE raid_id=$1 AND user_id=$2", [raidId, userId, bench]);
   }
   async panel(guildId: string) {
     const rows = await this.q("SELECT channel_id, message_id FROM panels WHERE guild_id=$1", [guildId]);
@@ -222,7 +229,11 @@ export class MemStore implements Store {
     this.signups.set(raidId, m);
     const prev = m.get(s.userId);
     const same = prev && (prev.status === s.status || (isIn(prev.status) && isIn(s.status)));
-    m.set(s.userId, { ...s, ts: same ? prev.ts : nowS });
+    m.set(s.userId, { ...s, ts: same ? prev.ts : nowS, bench: prev?.bench ?? false });
+  }
+  async setBench(raidId: number, userId: string, bench: boolean) {
+    const su = this.signups.get(raidId)?.get(userId);
+    if (su) su.bench = bench;
   }
   async panel(g: string) { return this.panels.get(g) ?? null; }
   tzs = new Map<string, string>();

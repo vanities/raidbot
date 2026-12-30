@@ -4,12 +4,12 @@ import CheckAll from "@/components/CheckAll";
 import RaidNote from "@/components/RaidNote";
 import LocalTime from "@/components/LocalTime";
 import TzReporter from "@/components/TzReporter";
-import { REPEAT_LABEL, type Quotas, type Repeat, endTs, zoneName, fmtHours, ROLE_ICON, ROLES, split, time12, type Raid, type Role, type Settings } from "@/lib/core";
+import { QUOTA_ICON, QUOTA_KEYS, QUOTA_LABEL, REPEAT_LABEL, type Quotas, type Repeat, endTs, zoneName, fmtHours, ROLE_ICON, ROLES, split, time12, type Raid, type Role, type Settings } from "@/lib/core";
 import { inviteUrl } from "@/lib/discord";
 import { deps, env } from "@/lib/env";
 import { sweep } from "@/lib/raids";
 import { requireGuild } from "@/lib/session";
-import { endRaidAction, postPanelAction, saveSettings, updateRaidAction } from "./actions";
+import { benchAction, endRaidAction, postPanelAction, saveSettings, updateRaidAction } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -116,7 +116,8 @@ export default async function GuildPage({ params }: { params: Promise<{ id: stri
           </div>
           <div className="field"><span>Max per role (blank = no limit)</span>
             <QuotaInputs q={s.quotas} />
-            <span className="hint">E.g. 2 tanks, 5 healers: the 3rd tank goes to the bench. New raids start with these.</span></div>
+            <span className="hint">E.g. size 10 with 2 tanks, 2 healers and ⚔️ 6 DPS (melee + ranged together): the 3rd tank
+              goes to the bench. New raids start with these; each raid can be changed above.</span></div>
 
           <div className="row">
           </div>
@@ -174,7 +175,8 @@ function RaidRow({ r, s, guildId, canEdit }: { r: Raid; s: Settings; guildId: st
         {r.chatId && <a className="small" href={`https://discord.com/channels/${guildId}/${r.chatId}`}>open in Discord</a>}</td>
       <td>{serverTime(r.startTs, s)}<br /><LocalTime ts={r.startTs} /></td>
       <td>{(Object.keys(ROLES) as Role[]).map((k) => `${ROLE_ICON[k]} ${g[k].length}`).join("  ")}<br />
-        <Roster r={r} label={`${n}${r.size ? `/${r.size}` : ""} in, ${g.tentative.length} tentative`} />
+        <Roster r={r} label={`${n}${r.size ? `/${r.size}` : ""} in, ${g.bench.length} bench`}
+                guildId={canEdit ? guildId : undefined} />
         {canEdit ? <form action={updateRaidAction.bind(null, guildId, r.id)} className="small" style={{ marginTop: 6 }}>
           <QuotaInputs q={r.quotas} />
           <div className="row">size <input name="size" type="number" min={1} max={80} placeholder="no cap"
@@ -197,16 +199,25 @@ function RaidRow({ r, s, guildId, canEdit }: { r: Raid; s: Settings; guildId: st
   );
 }
 
-function Roster({ r, label }: { r: Raid; label: string }) {
+/** With `guildId` (people who may change the raid): a bench / put back button next to everyone signed up as in. */
+function Roster({ r, label, guildId }: { r: Raid; label: string; guildId?: string }) {
   const g = split(r.signups, r.size, r.quotas);
   const groups: [string, typeof r.signups][] = [
     ...(Object.keys(ROLES) as Role[]).map((k) => [`${ROLE_ICON[k]} ${ROLES[k]}`, g[k]] as [string, typeof r.signups]),
-    ["Bench", g.bench], ["❔ Tentative", g.tentative], ["✖️ Absent", g.absent],
+    ["🪑 Bench", g.bench], ["✖️ Absent", g.absent],
   ];
   return (
     <details><summary>{label}</summary>
       {groups.filter(([, list]) => list.length).map(([name, list]) => (
-        <div key={name} className="small"><b>{name}</b>: {list.map((x) => `${x.name}${x.cls ? ` (${x.cls})` : ""}`).join(", ")}</div>
+        <div key={name} className="small"><b>{name}</b>: {!guildId || name.includes("Absent")
+          ? list.map((x) => `${x.name}${x.cls ? ` (${x.cls})` : ""}`).join(", ")
+          : list.map((x) => x.status === "tentative" ? <span key={x.userId} style={{ marginRight: 10 }}>{x.char || x.name}{x.cls ? ` (${x.cls})` : ""} (own choice)</span> : (
+            <form key={x.userId} action={benchAction.bind(null, guildId, r.id, x.userId, !x.bench)} style={{ display: "inline-block", marginRight: 10 }}>
+              {x.char || x.name}{x.cls ? ` (${x.cls})` : ""}{" "}
+              <button className="btn gray small" style={{ padding: "0 6px" }}
+                title={x.bench ? "Back in line (in sign-up order)" : "Move to the bench; the next in line takes the spot"}>
+                {x.bench ? "↩ put back" : "🪑 bench"}</button>
+            </form>))}</div>
       ))}
     </details>
   );
@@ -214,8 +225,8 @@ function Roster({ r, label }: { r: Raid; label: string }) {
 
 function QuotaInputs({ q }: { q: Quotas }) {
   return (
-    <div className="row small">{(Object.keys(ROLES) as Role[]).map((k) => (
-      <label key={k}>{ROLE_ICON[k]} <input name={`q_${k}`} type="number" min={0} max={80} placeholder="any"
+    <div className="row small">{QUOTA_KEYS.map((k) => (
+      <label key={k} title={`Max ${QUOTA_LABEL[k]}`}>{QUOTA_ICON[k]} <input name={`q_${k}`} type="number" min={0} max={80} placeholder="any"
         defaultValue={q[k] ?? ""} style={{ width: 56 }} /></label>
     ))}</div>
   );

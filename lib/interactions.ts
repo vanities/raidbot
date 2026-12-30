@@ -63,6 +63,13 @@ const when = (ts: number, s: C.Settings, tz: string) =>
   `${C.showTime(ts, s)}\n-# You picked **${fmt(ts, tz)}**${tz !== s.tz ? ` (your time zone)` : ""}. `
   + "Everyone sees the time above in their own time zone."
 
+/** Added to "you're signed up" when they landed on the bench, so nobody finds out at raid time. */
+async function benchNote(d: R.Deps, raidId: number, uid: string) {
+  const r = await d.store.get(raidId);
+  const why = r && C.benchReason(r, uid);
+  return why ? `\n🪑 **You're on the bench for now** - ${why}. You move up if a spot opens.` : "";
+}
+
 export async function handle(i: Interaction, d: R.Deps): Promise<Result> {
   if (i.type === T.PING) return { body: { type: 1 } };
   if (!i.guild_id || !i.member) return { body: reply("This only works inside a server.") };
@@ -198,7 +205,8 @@ export async function handle(i: Interaction, d: R.Deps): Promise<Result> {
       await d.store.setSignup(r.id, { userId: uid, name: name(i), role: sp.role, cls: sp.label, char: ch.name,
                                       status: prev?.status === "late" ? "late" : "in" }, d.nowS());
       const ic = C.specIcon(sp.label, await R.icons(d));
-      return { body: update(`✅ Signed up for **${r.title}** as ${ic ? ic + " " : ""}**${ch.name}** - ${sp.label} (${C.ROLES[sp.role]}).`,
+      return { body: update(`✅ Signed up for **${r.title}** as ${ic ? ic + " " : ""}**${ch.name}** - ${sp.label} (${C.ROLES[sp.role]}).`
+                              + await benchNote(d, r.id, uid),
                             R.saveCharRow(r.id, null)),
                after: () => R.refreshSignup(d, r.id) };
     }
@@ -213,6 +221,7 @@ export async function handle(i: Interaction, d: R.Deps): Promise<Result> {
       const as = ch ? `**${ch.name}** - ${cls}` : `**${cls}**`;
       const offer = !ch && !(await d.store.chars(guildId, uid)).some((c) => c.spec === cls);
       return { body: update(`✅ You're signed up for **${r.title}** as ${ic ? ic + " " : ""}${as} (${C.ROLES[arg]}).`
+                              + await benchNote(d, r.id, uid)
                               + (offer ? "\n-# Save it as a character to sign up in one click next time." : ""),
                             R.saveCharRow(r.id, offer ? cls : null)),
                after: () => R.refreshSignup(d, r.id) };
@@ -228,7 +237,8 @@ export async function handle(i: Interaction, d: R.Deps): Promise<Result> {
       const status = action === "tent" ? "tentative" : "absent";
       await d.store.setSignup(r.id, { userId: uid, name: name(i), role: prev?.role ?? null, cls: prev?.cls ?? null, status },
                               d.nowS());
-      return { body: reply(status === "tentative" ? "❔ Marked tentative." : "✖️ Marked absent."),
+      return { body: reply(status === "tentative" ? "🪑 You're on the bench. Sign up with your role again to get back in line."
+                                                  : "✖️ Marked absent."),
                after: () => R.refreshSignup(d, r.id) };
     }
 
@@ -243,6 +253,16 @@ export async function handle(i: Interaction, d: R.Deps): Promise<Result> {
         : `🔁 ${C.REPEAT_LABEL[f.repeat]}. ${f.skipNext ? "Next week is skipped - the one after is posted instead."
           : "Next week's is posted when this one ends."}`;
       return { body: update(`Raid settings (officers and the raid's creator):\n-# ${note}`, R.manageComponents(f)) };
+    }
+    if (action === "bench") {
+      const su = r.signups.find((x) => x.userId === i.data?.values?.[0]);
+      if (!su || !C.isIn(su.status)) return { body: update("They aren't signed up any more.", R.manageComponents(r)) };
+      const was = !!su.bench;
+      const f = await R.setBench(d, r, su.userId, !was);
+      const why = was ? C.benchReason(f, su.userId) : null;
+      return { body: update(`Raid settings (officers and the raid's creator):\n-# ${was
+        ? `↩️ **${C.who(su)}** is back in line${why ? ` - still on the bench: ${why}` : ""}.`
+        : `🪑 **${C.who(su)}** is on the bench. The next in line takes the spot.`}`, R.manageComponents(f)) };
     }
     if (action === "edit") {
       const { tz, own } = await formTz(d, uid, s);
