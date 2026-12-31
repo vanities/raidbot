@@ -120,6 +120,45 @@ const benchSelect = (r: Raid) => {
     })) })];
 };
 
+/** Officers: sign someone else up, or take someone off the raid. Discord allows 25 choices a menu, so the
+ *  remove list is split into up to three menus (75 people), by name. */
+export const peopleComponents = (r: Raid) => {
+  const all = [...r.signups].sort((a, b) => C.who(a).localeCompare(C.who(b))).slice(0, 75);
+  const parts = [0, 25, 50].map((n) => all.slice(n, n + 25)).filter((l) => l.length);
+  const state = (x: C.Signup) => x.status === "absent" ? "absent" : x.status === "tentative" ? "on the bench (own choice)"
+    : x.bench ? "benched by an officer" : x.status === "late" ? "late" : "";
+  return [
+    row({ type: 5, custom_id: `rb:${r.id}:addu`, placeholder: "➕ Add someone (or change their spec)..." }),
+    ...parts.map((l, n) => row({
+      type: 3, custom_id: `rb:${r.id}:kick:${n}`,
+      placeholder: parts.length > 1 ? `🗑️ Remove someone (${C.who(l[0])} - ${C.who(l[l.length - 1])})...`.slice(0, 150)
+        : "🗑️ Remove someone...",
+      options: l.map((x) => ({
+        value: x.userId, label: C.who(x).slice(0, 100),
+        description: [x.cls ?? (x.role ? C.ROLES[x.role] : ""), state(x)].filter(Boolean).join(" - ").slice(0, 100) || undefined,
+      })) })),
+    row(btn(`rb:${r.id}:back`, "Back", 2, "⬅️")),
+  ];
+};
+
+/** After an officer picked who to add: which of that person's saved characters, or which spec. */
+export const addAsComponents = (r: Raid, userId: string, chars: C.Char[], icons: C.Icons) => {
+  const specs = (n: number, placeholder: string, roles: C.Role[]) => row({
+    type: 3, custom_id: `rb:${r.id}:addas:${userId}:${n}`, placeholder,
+    options: C.SPECS.filter((sp) => roles.includes(sp.role)).map((sp) => ({ label: sp.label, value: sp.label, ...specEmoji(sp.label, icons) })),
+  });
+  return [
+    ...(chars.length ? [row({
+      type: 3, custom_id: `rb:${r.id}:addas:${userId}:c`, placeholder: "As one of their saved characters...",
+      options: chars.slice(0, 25).map((c) => ({ label: `${c.main ? "⭐ " : ""}${c.name} - ${c.spec}`.slice(0, 100),
+                                                 value: `c:${c.name}`, ...specEmoji(c.spec, icons) })),
+    })] : []),
+    specs(1, "As a tank or healer...", ["tank", "heal"]),
+    specs(2, "As a melee or ranged...", ["melee", "ranged"]),
+    row(btn(`rb:${r.id}:people`, "Back", 2, "⬅️")),
+  ];
+};
+
 export const manageComponents = (r: Raid) => [
   row({ type: 3, custom_id: `rb:${r.id}:repeat`, options: (Object.keys(C.REPEAT_LABEL) as C.Repeat[]).map((k) => ({
     value: k, label: `${k === "none" ? "" : "🔁 "}${C.REPEAT_LABEL[k]}`, default: k === r.repeat,
@@ -131,6 +170,7 @@ export const manageComponents = (r: Raid) => [
   ...benchSelect(r),
   row(
   btn(`rb:${r.id}:edit`, "Edit", 2, "✏️"),
+  btn(`rb:${r.id}:people`, "Add / remove people", 2, "👥"),
   ...(r.state === "open" ? [btn(`rb:${r.id}:opennow`, "Open voice now", 2, "🔊")] : []),
   btn(`rb:${r.id}:extend`, "Keep channels 2h longer", 2, "⏳"),
   btn(`rb:${r.id}:end`, "End raid now (delete channels)", 4, "🏁"),
@@ -334,6 +374,24 @@ export async function endRaid(d: Deps, raidId: number) {
 /** An officer benches someone signed up (or puts them back in line); the next in line takes the spot. */
 export async function setBench(d: Deps, r: Raid, userId: string, bench: boolean) {
   await d.store.setBench(r.id, userId, bench);
+  await refreshSignup(d, r.id);
+  return (await d.store.get(r.id))!;
+}
+
+/** An officer signs someone up as a spec (or changes the sign-up they have, which keeps its place in line). */
+export async function addSignup(d: Deps, r: Raid, p: { userId: string; name: string; cls: string; char?: string | null }) {
+  const sp = C.specByLabel(p.cls);
+  if (!sp) throw new UserError("Pick a spec from the list.");
+  const prev = r.signups.find((x) => x.userId === p.userId);
+  await d.store.setSignup(r.id, { userId: p.userId, name: p.name, role: sp.role, cls: sp.label, char: p.char ?? null,
+                                  status: prev?.status === "late" ? "late" : "in" }, d.nowS());
+  await refreshSignup(d, r.id);
+  return (await d.store.get(r.id))!;
+}
+
+/** An officer takes someone off the raid altogether (they can sign up again themselves). */
+export async function removeSignup(d: Deps, r: Raid, userId: string) {
+  await d.store.removeSignup(r.id, userId);
   await refreshSignup(d, r.id);
   return (await d.store.get(r.id))!;
 }

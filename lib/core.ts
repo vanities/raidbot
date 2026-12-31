@@ -365,6 +365,8 @@ export function benchReason(r: Pick<Raid, "signups" | "size" | "quotas">, userId
 }
 
 const clean = (t: string) => t.replace(/[*_~`|\\<>@#:]/g, "").trim();
+/** A name with nothing Discord would read as formatting or a mention. */
+export const plain = clean;
 /** The name on the roster: the character they signed up as, else their server name. */
 export const who = (s: Signup) => clean(s.char || s.name || "") || "someone";
 

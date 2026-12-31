@@ -2,7 +2,7 @@
 import { DateTime } from "luxon";
 import { beforeEach, describe, expect, it } from "vitest";
 import * as C from "@/lib/core";
-import { Discord, DiscordError, type Channel } from "@/lib/discord";
+import { Discord, DiscordError, findMember, type Channel } from "@/lib/discord";
 import { formValues, handle, type Interaction } from "@/lib/interactions";
 import * as R from "@/lib/raids";
 import { FakeScheduler } from "@/lib/schedule";
@@ -63,6 +63,11 @@ class FakeDiscord {
   async followup(_t: string, body: { content: string }) { this.followups.push(body.content); }
   whispers: string[] = [];
   async whisper(_t: string, content: string) { this.whispers.push(content); }
+  left = new Set<string>();
+  async member(_g: string, id: string) {
+    if (this.left.has(id)) throw new DiscordError(404, '{"code":10007}', "GET member");
+    return { nick: null, user: { id, username: `user${id}`, global_name: `User ${id}` } };
+  }
   sent(channel: string) { return [...this.messages.values()].filter((m) => m.channel === channel).map((m) => m.body); }
 }
 
@@ -553,6 +558,101 @@ describe("the bench", () => {
     expect(back.data.content).toContain("**User 1** is back in line");
     expect(fields()["🗡️ Melee (1)"]).toContain("**User 1**");              // signed up first, so the spot is theirs again
     expect(fields()["🪑 Bench (2)"]).toContain("**User 2**");
+  });
+});
+
+describe("officers adding and removing people", () => {
+  const officer = member("42", MANAGE_EVENTS);
+  const fields = (r: C.Raid) => Object.fromEntries((discord.messages.get(r.messageId!)!.body as { embeds: { fields: { name: string; value: string }[] }[] })
+    .embeds[0].fields.map((f) => [f.name, f.value]));
+  const pickUser = (r: C.Raid, id: string, bot = false): Interaction => {
+    const i = press(`rb:${r.id}:addu`, officer, [id]);
+    i.data!.resolved = { users: { [id]: { username: `user${id}`, global_name: `User ${id}`, bot } }, members: { [id]: { nick: null } } };
+    return i;
+  };
+
+  it("add: pick a member, then a spec or one of their saved characters; members can't", async () => {
+    const r = await createHyjal();
+    expect(JSON.stringify((await run(press(`rb:${r.id}:manage`, officer))).data.components)).toContain('"label":"Add / remove people"');
+    for (const a of ["people", "addu", "addas:7:1", "kick:0"]) {
+      expect((await run(press(`rb:${r.id}:${a}`, member("2"), ["7"]))).data.content).toMatch(/Only officers/);
+    }
+    const menu = await run(press(`rb:${r.id}:people`, officer));
+    expect(menu.type).toBe(7);                                             // replaces the settings menu
+    expect(JSON.stringify(menu.data.components)).toContain(`"type":5,"custom_id":"rb:${r.id}:addu"`);
+    expect(JSON.stringify(menu.data.components)).not.toContain("kick");    // nobody to remove yet
+    expect((await run(pickUser(r, "9", true))).data.content).toContain("That's a bot");
+
+    const ask = await run(pickUser(r, "7"));
+    expect(ask.data.content).toContain("Sign up **User 7** for **Hyjal Summit** as...");
+    expect(JSON.stringify(ask.data.components)).toContain(`rb:${r.id}:addas:7:1`);
+    expect(JSON.stringify(ask.data.components)).not.toContain("saved characters");
+    expect((await run(press(`rb:${r.id}:addas:7:1`, officer, ["Nope"]))).data.content).toMatch(/Pick a spec/);
+    const done = await run(press(`rb:${r.id}:addas:7:1`, officer, ["Holy Priest"]));
+    expect(done.data.content).toContain("✅ **User 7** is signed up as Holy Priest (Healer).");
+    expect(JSON.stringify(done.data.components)).toContain('"label":"User 7","description":"Holy Priest"');   // now removable
+    expect(fields(r)["💚 Healer (1)"]).toContain("**User 7**");
+    expect(await store.signup(r.id, "7")).toMatchObject({ name: "User 7", role: "heal", cls: "Holy Priest", status: "in" });
+
+    // someone with saved characters: they're offered, and the roster shows the character's name
+    await store.saveChar(G, "8", "Minister", "Protection Warrior");
+    const ask8 = await run(pickUser(r, "8"));
+    expect(JSON.stringify(ask8.data.components)).toContain('"label":"⭐ Minister - Protection Warrior","value":"c:Minister"');
+    await run(press(`rb:${r.id}:addas:8:c`, officer, ["c:Minister"]));
+    expect(fields(r)["🛡️ Tank (1)"]).toContain("**Minister**");
+
+    // the raid is full (size 2): the officer is told the third went to the bench
+    const third = await run(press(`rb:${r.id}:addas:5:2`, officer, ["Fire Mage"]));
+    expect(third.data.content).toContain("on the bench for now: the raid is full (2)");
+    // picking someone already on the list says so, and changing their spec keeps their place
+    expect((await run(pickUser(r, "7"))).data.content).toContain("Already on the list as Holy Priest");
+    const ts = (await store.signup(r.id, "7"))!.ts;
+    now += 60;
+    await run(press(`rb:${r.id}:addas:7:2`, officer, ["Shadow Priest"]));
+    expect(await store.signup(r.id, "7")).toMatchObject({ cls: "Shadow Priest", role: "ranged", ts });
+    // left the server between the two menus
+    discord.left.add("6");
+    expect((await run(press(`rb:${r.id}:addas:6:1`, officer, ["Holy Priest"]))).data.content).toContain("aren't in this server");
+    expect(await store.signup(r.id, "6")).toBeNull();
+  });
+
+  it("remove: off the raid altogether, the next in line moves up, and they can sign up again", async () => {
+    const r = await createHyjal();
+    await run(press(`rb:${r.id}:cls:melee`, member("1"), ["Fury Warrior"]));
+    await run(press(`rb:${r.id}:cls:heal`, member("2"), ["Holy Priest"]));
+    now += 1;
+    await run(press(`rb:${r.id}:cls:ranged`, member("3"), ["Fire Mage"]));
+    await run(press(`rb:${r.id}:absent`, member("4")));
+    expect(fields(r)["🪑 Bench (1)"]).toContain("**User 3**");
+    const menu = JSON.stringify((await run(press(`rb:${r.id}:people`, officer))).data.components);
+    for (const n of ["User 1", "User 2", "User 3", "User 4"]) expect(menu).toContain(`"label":"${n}"`);   // absent people too
+    const out = await run(press(`rb:${r.id}:kick:0`, officer, ["1"]));
+    expect(out.data.content).toContain("**User 1** is off the raid");
+    expect(JSON.stringify(out.data.components)).not.toContain('"label":"User 1"');
+    expect(await store.signup(r.id, "1")).toBeNull();
+    expect(fields(r)["🏹 Ranged (1)"]).toContain("**User 3**");
+    expect(fields(r)["🪑 Bench (1)"]).toBeUndefined();
+    expect((await run(press(`rb:${r.id}:kick:0`, officer, ["1"]))).data.content).toContain("aren't signed up any more");
+    expect((await run(press(`rb:${r.id}:back`, officer))).data.content).toContain("Raid settings");
+    await run(press(`rb:${r.id}:cls:melee`, member("1"), ["Fury Warrior"]));
+    expect(fields(r)["🪑 Bench (1)"]).toContain("**User 1**");             // back of the line
+  });
+
+  it("more than 25 sign-ups: the remove list is split so everyone is in one of the menus", async () => {
+    const r = await createHyjal();
+    for (let n = 1; n <= 30; n++) await store.setSignup(r.id, { userId: String(n), name: `P${String(n).padStart(2, "0")}`, role: "heal", cls: "Holy Priest", status: "in" }, now);
+    const rows = R.peopleComponents((await store.get(r.id))!) as { components: { custom_id: string; options?: unknown[] }[] }[];
+    expect(rows.map((x) => x.components[0].options?.length)).toEqual([undefined, 25, 5, undefined]);
+    expect(rows.length).toBeLessThanOrEqual(5);
+  });
+
+  it("the website finds the one member a typed name means", () => {
+    const m = (id: string, username: string, nick: string | null = null, bot = false) => ({ nick, user: { id, username, global_name: null, bot } });
+    expect(findMember([m("1", "kush")], "ku")).toEqual({ member: m("1", "kush") });
+    expect(findMember([m("1", "kushy"), m("2", "kush")], "Kush")).toEqual({ member: m("2", "kush") });   // the exact one wins
+    expect(findMember([m("1", "kushy"), m("2", "kushbot", null, true)], "kush")).toEqual({ member: m("1", "kushy") });
+    expect(findMember([m("1", "kusha", "Kush A"), m("2", "kushb")], "kush")).toEqual({ error: expect.stringContaining("Kush A (kusha), kushb (kushb)") });
+    expect(findMember([], "nobody")).toEqual({ error: expect.stringContaining("Nobody") });
   });
 });
 

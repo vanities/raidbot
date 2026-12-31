@@ -25,6 +25,8 @@ export interface Store {
   setSignup(raidId: number, s: Omit<Signup, "ts">, nowS: number): Promise<void>;
   /** An officer puts someone on the bench, or back in line. */
   setBench(raidId: number, userId: string, bench: boolean): Promise<void>;
+  /** An officer takes someone off the raid altogether. */
+  removeSignup(raidId: number, userId: string): Promise<void>;
   panel(guildId: string): Promise<Panel | null>;
   /** An officer's own time zone, remembered from their browser when they use the website. */
   userTz(userId: string): Promise<string | null>;
@@ -150,6 +152,9 @@ export class PgStore implements Store {
   async setBench(raidId: number, userId: string, bench: boolean) {
     await this.q("UPDATE signups SET bench=$3 WHERE raid_id=$1 AND user_id=$2", [raidId, userId, bench]);
   }
+  async removeSignup(raidId: number, userId: string) {
+    await this.q("DELETE FROM signups WHERE raid_id=$1 AND user_id=$2", [raidId, userId]);
+  }
   async panel(guildId: string) {
     const rows = await this.q("SELECT channel_id, message_id FROM panels WHERE guild_id=$1", [guildId]);
     return rows[0] ? { channelId: String(rows[0].channel_id), messageId: String(rows[0].message_id) } : null;
@@ -235,6 +240,7 @@ export class MemStore implements Store {
     const su = this.signups.get(raidId)?.get(userId);
     if (su) su.bench = bench;
   }
+  async removeSignup(raidId: number, userId: string) { this.signups.get(raidId)?.delete(userId); }
   async panel(g: string) { return this.panels.get(g) ?? null; }
   tzs = new Map<string, string>();
   async userTz(u: string) { return this.tzs.get(u) ?? null; }

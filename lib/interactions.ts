@@ -2,7 +2,7 @@
 // within 3 seconds) and, for slow work like making channels, a job to finish after replying.
 import * as C from "./core";
 import { UserError } from "./core";
-import { canCreate, canManage } from "./discord";
+import { canCreate, canManage, gone, memberName } from "./discord";
 import * as R from "./raids";
 
 const EPH = 64;   // only the person who clicked sees the reply
@@ -14,7 +14,10 @@ export type Interaction = {
   type: number; token: string; guild_id?: string;
   member?: { permissions?: string; roles?: string[]; nick?: string | null;
              user: { id: string; username: string; global_name?: string | null } };
-  data?: { custom_id?: string; values?: string[]; components?: unknown[] };
+  data?: { custom_id?: string; values?: string[]; components?: unknown[];
+           // who a "pick a member" menu's values are
+           resolved?: { users?: Record<string, { username: string; global_name?: string | null; bot?: boolean }>;
+                        members?: Record<string, { nick?: string | null }> } };
 };
 export type Result = { body: object; after?: () => Promise<void> };
 
@@ -263,6 +266,40 @@ export async function handle(i: Interaction, d: R.Deps): Promise<Result> {
       return { body: update(`Raid settings (officers and the raid's creator):\n-# ${was
         ? `↩️ **${C.who(su)}** is back in line${why ? ` - still on the bench: ${why}` : ""}.`
         : `🪑 **${C.who(su)}** is on the bench. The next in line takes the spot.`}`, R.manageComponents(f)) };
+    }
+    const people = (f: C.Raid, note?: string) =>
+      update(`👥 **${f.title}** - add someone, or take someone off the raid:${note ? `\n-# ${note}` : ""}`, R.peopleComponents(f));
+    if (action === "back") return { body: update("Raid settings (officers and the raid's creator):", R.manageComponents(r)) };
+    if (action === "people") return { body: people(r) };
+    if (action === "addu") {
+      const tid = i.data?.values?.[0] ?? "", u = i.data?.resolved?.users?.[tid];
+      if (!/^\d+$/.test(tid)) return { body: people(r, "Pick someone from the list.") };
+      if (u?.bot) return { body: people(r, "That's a bot - pick a person.") };
+      const nm = C.plain(i.data?.resolved?.members?.[tid]?.nick || u?.global_name || u?.username || "") || "them";
+      const cur = r.signups.find((x) => x.userId === tid);
+      return { body: update(`➕ Sign up **${nm}** for **${r.title}** as...`
+        + (cur ? `\n-# Already on the list${cur.cls ? ` as ${cur.cls}` : ""}${C.isIn(cur.status) ? "" : ` (${cur.status === "absent"
+          ? "absent" : "on the bench"})`} - picking here changes it.` : ""),
+        R.addAsComponents(r, tid, await d.store.chars(guildId, tid), await R.icons(d))) };
+    }
+    if (action === "addas") {
+      const tid = arg ?? "", v = i.data?.values?.[0] ?? "";
+      if (!/^\d+$/.test(tid)) return { body: reply("I don't know that button.") };
+      const ch = v.startsWith("c:") ? (await d.store.chars(guildId, tid)).find((c) => c.name === v.slice(2)) : undefined;
+      const sp = C.specByLabel(ch ? ch.spec : v);
+      if (!sp) return { body: reply("Pick a spec from the list.") };
+      const m = await d.discord.member(guildId, tid).catch((e) => { if (gone(e)) return null; throw e; });
+      if (!m) return { body: people(r, "They aren't in this server any more.") };
+      const f = await R.addSignup(d, r, { userId: tid, name: memberName(m), cls: sp.label, char: ch?.name });
+      const su = f.signups.find((x) => x.userId === tid)!, why = C.benchReason(f, tid);
+      return { body: people(f, `✅ **${C.who(su)}** is signed up as ${sp.label} (${C.ROLES[sp.role]})`
+        + (why ? ` - on the bench for now: ${why.replace("put you", "put them")}.` : ".")) };
+    }
+    if (action === "kick") {
+      const su = r.signups.find((x) => x.userId === i.data?.values?.[0]);
+      if (!su) return { body: people(r, "They aren't signed up any more.") };
+      const f = await R.removeSignup(d, r, su.userId);
+      return { body: people(f, `🗑️ **${C.who(su)}** is off the raid. They can sign up again themselves.`) };
     }
     if (action === "edit") {
       const { tz, own } = await formTz(d, uid, s);

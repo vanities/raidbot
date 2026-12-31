@@ -32,6 +32,20 @@ export class DiscordError extends Error {
 export type Channel = { id: string; name: string; type: number; parent_id?: string | null; position?: number };
 export type Role = { id: string; name: string; position: number; managed: boolean };
 export type Message = { id: string; channel_id: string };
+export type Member = { nick?: string | null; user: { id: string; username: string; global_name?: string | null; bot?: boolean } };
+/** The name a member goes by in the server. */
+export const memberName = (m: Member) => m.nick || m.user.global_name || m.user.username;
+
+/** The one member a typed name means, out of Discord's search results - or why it isn't clear. */
+export function findMember(list: Member[], typed: string): { member: Member } | { error: string } {
+  const people = list.filter((m) => !m.user.bot), q = typed.trim().toLowerCase();
+  const exact = people.filter((m) => [m.nick, m.user.global_name, m.user.username].some((n) => n?.toLowerCase() === q));
+  if (exact.length === 1) return { member: exact[0] };
+  if (people.length === 1) return { member: people[0] };
+  if (!people.length) return { error: `Nobody in the server has a name starting with "${typed.trim()}".` };
+  return { error: `Several people match: ${(exact.length ? exact : people).slice(0, 6).map((m) =>
+    `${memberName(m)} (${m.user.username})`).join(", ")}. Type the full Discord username.` };
+}
 
 export class Discord {
   constructor(private token: string, private appId: string, private f: typeof fetch = fetch) {}
@@ -60,6 +74,11 @@ export class Discord {
   channels = (guildId: string) => this.call<Channel[]>("GET", `/guilds/${guildId}/channels`);
   roles = (guildId: string) => this.call<Role[]>("GET", `/guilds/${guildId}/roles`);
   guild = (guildId: string) => this.call<{ id: string; name: string; icon: string | null }>("GET", `/guilds/${guildId}`);
+  /** One member of the server (404 if they aren't in it). */
+  member = (guildId: string, userId: string) => this.call<Member>("GET", `/guilds/${guildId}/members/${userId}`);
+  /** Members whose username or server nickname starts with `query`. */
+  searchMembers = (guildId: string, query: string) =>
+    this.call<Member[]>("GET", `/guilds/${guildId}/members/search?query=${encodeURIComponent(query)}&limit=10`);
   botGuilds = () => this.call<{ id: string; name: string; icon: string | null }[]>("GET", "/users/@me/guilds");
   createChannel = (guildId: string, body: { name: string; type: 0 | 2 | 4; parent_id?: string; topic?: string }) =>
     this.call<Channel>("POST", `/guilds/${guildId}/channels`, body);

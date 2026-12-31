@@ -1,15 +1,17 @@
 import Link from "next/link";
 import { DateTime } from "luxon";
+import AddPerson from "@/components/AddPerson";
 import CheckAll from "@/components/CheckAll";
+import ConfirmButton from "@/components/ConfirmButton";
 import RaidNote from "@/components/RaidNote";
 import LocalTime from "@/components/LocalTime";
 import TzReporter from "@/components/TzReporter";
-import { QUOTA_ICON, QUOTA_KEYS, QUOTA_LABEL, REPEAT_LABEL, type Quotas, type Repeat, endTs, zoneName, fmtHours, ROLE_ICON, ROLES, split, time12, type Raid, type Role, type Settings } from "@/lib/core";
+import { QUOTA_ICON, QUOTA_KEYS, QUOTA_LABEL, REPEAT_LABEL, type Quotas, type Repeat, endTs, zoneName, fmtHours, ROLE_ICON, ROLES, isIn, specsFor, split, time12, type Raid, type Role, type Settings } from "@/lib/core";
 import { inviteUrl } from "@/lib/discord";
 import { deps, env } from "@/lib/env";
 import { sweep } from "@/lib/raids";
 import { requireGuild } from "@/lib/session";
-import { benchAction, endRaidAction, postPanelAction, saveSettings, updateRaidAction } from "./actions";
+import { addSignupAction, benchAction, endRaidAction, postPanelAction, removeSignupAction, saveSettings, updateRaidAction } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -199,7 +201,10 @@ function RaidRow({ r, s, guildId, canEdit }: { r: Raid; s: Settings; guildId: st
   );
 }
 
-/** With `guildId` (people who may change the raid): a bench / put back button next to everyone signed up as in. */
+const SPEC_GROUPS = (Object.keys(ROLES) as Role[]).map((k) => [ROLES[k], specsFor(k).map((sp) => sp.label)] as [string, string[]]);
+
+/** With `guildId` (people who may change the raid): next to each person a bench / put back button (if they're signed up
+ *  as in) and a remove button, and under the list a form to sign someone up. */
 function Roster({ r, label, guildId }: { r: Raid; label: string; guildId?: string }) {
   const g = split(r.signups, r.size, r.quotas);
   const groups: [string, typeof r.signups][] = [
@@ -209,16 +214,22 @@ function Roster({ r, label, guildId }: { r: Raid; label: string; guildId?: strin
   return (
     <details><summary>{label}</summary>
       {groups.filter(([, list]) => list.length).map(([name, list]) => (
-        <div key={name} className="small"><b>{name}</b>: {!guildId || name.includes("Absent")
+        <div key={name} className="small"><b>{name}</b>: {!guildId
           ? list.map((x) => `${x.name}${x.cls ? ` (${x.cls})` : ""}`).join(", ")
-          : list.map((x) => x.status === "tentative" ? <span key={x.userId} style={{ marginRight: 10 }}>{x.char || x.name}{x.cls ? ` (${x.cls})` : ""} (own choice)</span> : (
-            <form key={x.userId} action={benchAction.bind(null, guildId, r.id, x.userId, !x.bench)} style={{ display: "inline-block", marginRight: 10 }}>
-              {x.char || x.name}{x.cls ? ` (${x.cls})` : ""}{" "}
-              <button className="btn gray small" style={{ padding: "0 6px" }}
+          : list.map((x) => (
+            <form key={x.userId} style={{ display: "inline-block", marginRight: 10 }}>
+              {x.char || x.name}{x.cls ? ` (${x.cls})` : ""}{x.status === "tentative" ? " (own choice)" : ""}{" "}
+              {isIn(x.status) && <button className="btn gray small" style={{ padding: "0 6px" }}
+                formAction={benchAction.bind(null, guildId, r.id, x.userId, !x.bench)}
                 title={x.bench ? "Back in line (in sign-up order)" : "Move to the bench; the next in line takes the spot"}>
-                {x.bench ? "↩ put back" : "🪑 bench"}</button>
+                {x.bench ? "↩ put back" : "🪑 bench"}</button>}{" "}
+              <ConfirmButton className="btn gray small" style={{ padding: "0 6px" }}
+                formAction={removeSignupAction.bind(null, guildId, r.id, x.userId)}
+                ask={`Take ${x.char || x.name} off ${r.title}? They lose their place in line.`}
+                title="Take them off the raid altogether (they can sign up again themselves)">✕</ConfirmButton>
             </form>))}</div>
       ))}
+      {guildId && <AddPerson action={addSignupAction.bind(null, guildId, r.id)} specs={SPEC_GROUPS} />}
     </details>
   );
 }
